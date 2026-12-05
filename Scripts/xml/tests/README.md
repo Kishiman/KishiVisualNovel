@@ -22,6 +22,7 @@ behaviour is worth pinning down; name it `<area>_<feature>.xml`, with no number.
 | `show_transitions.xml` | every built-in transition name and direction; each transition finishes before the next command |
 | `show_positions.xml` | named and vector positions, `zOrder`, moving a shown sprite |
 | `show_layered_attributes.xml` | attribute groups, widget reuse on re-show |
+| `show_anchor_walk.xml` | show anchors and `walk`; needs a VN Show Manager Component and two VN Show Anchor Components |
 | `scene_transitions.xml` | backgrounds, transitions, `duration`, `layer` |
 | `scene_clear.xml` | `scene asset="_"` with and without a layer |
 | `scene_level_sequence.xml` | sequence transitions on named camera anchors |

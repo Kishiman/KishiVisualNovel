@@ -463,6 +463,8 @@ namespace
       return ERPYTransitionType::WIPE;
     if (Name.Equals(TEXT("zoom"), ESearchCase::IgnoreCase))
       return ERPYTransitionType::ZOOM;
+    if (Name.Equals(TEXT("walk"), ESearchCase::IgnoreCase))
+      return ERPYTransitionType::WALK;
 
     // A direction suffix names the screen edge, not a direction in time: "easeleft" and
     // "moveleft" play the same way on a show and on a hide. The plain names are matched above.

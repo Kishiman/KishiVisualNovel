@@ -2,6 +2,7 @@
 
 #include "PaperSprite.h"
 #include "Showables/KishiLayeredSpriteWidget.h"
+#include "Showables/KishiShowableWidgetComponent.h"
 #include "Showables/KishiSpriteWidget.h"
 #include "Showables/LayeredSprite.h"
 #include "Showables/VideoMediaSprite.h"
@@ -30,12 +31,14 @@ UKishiVisualNovelSettings::UKishiVisualNovelSettings()
 	SpeakerSearchFolders = {TEXT("/Game"), TEXT("/Game/Characters"), TEXT("/Game/Speakers"), TEXT("/KishiVisualNovel"), TEXT("/KishiVisualNovel/Characters"), TEXT("/KishiVisualNovel/Speakers")};
 	VoiceSearchFolders = {TEXT("/Game"), TEXT("/Game/Voice"), TEXT("/KishiVisualNovel"), TEXT("/KishiVisualNovel/Voice")};
 
-	// The showables the show manager Base used before the registry existed.
+	// The showables the show manager Base used before the registry existed. In the world, the VN Showable Widget Component
+	// presents the same widget showable, so world-space managers show these assets with no setup.
 	auto AddShowableClass = [this](UClass *AssetClass, UClass *WidgetShowableClass)
 	{
 		FKishiShowableClassEntry &Entry = ShowableClasses.AddDefaulted_GetRef();
 		Entry.AssetClass = AssetClass;
 		Entry.WidgetShowableClass = WidgetShowableClass;
+		Entry.WorldShowableClass = UKishiShowableWidgetComponent::StaticClass();
 	};
 	AddShowableClass(UPaperSprite::StaticClass(), UKishiSpriteWidget::StaticClass());
 	AddShowableClass(UVideoMediaSprite::StaticClass(), UKishiSpriteWidget::StaticClass());

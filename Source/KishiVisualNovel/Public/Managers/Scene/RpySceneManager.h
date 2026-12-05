@@ -40,6 +40,21 @@ class ULevelSequencePlayer;
 class UMovieScene;
 class USceneComponent;
 
+/** The camera a scene manager attached to a scene anchor, and where it was before, so it can be put back. */
+USTRUCT(BlueprintType)
+struct KISHIVISUALNOVEL_API FRpyAnchoredCamera
+{
+  GENERATED_BODY()
+
+  /** The camera attached to a scene anchor, or None. */
+  UPROPERTY(Transient, BlueprintReadOnly, Category = "Rpy|Scene|Camera")
+  AActor *Camera = nullptr;
+  UPROPERTY(Transient)
+  USceneComponent *OriginalParent = nullptr;
+  FName OriginalSocket;
+  FTransform OriginalRelativeTransform;
+};
+
 /** Shared logic for IRpySceneManager implementers: the widget Base calls these, and a component or Blueprint manager can call them the same way. None of them touch widgets. */
 UCLASS()
 class KISHIVISUALNOVEL_API URpySceneManagerLibrary : public UBlueprintFunctionLibrary
@@ -69,4 +84,9 @@ public:
 
   /** The binding to retarget at the scene camera when a sequence has no tagged binding: the camera cut track's camera, else the only possessable. */
   static FGuid FindSequenceCameraBinding(UMovieScene *MovieScene);
+
+  /** AttachCameraToAnchor, first remembering in State where Camera was, so RestoreAnchoredCamera can put it back. A camera other than the one in State puts that one back first. */
+  static bool AttachAnchoredCamera(FRpyAnchoredCamera &State, AActor *Camera, USceneComponent *Anchor);
+  /** Puts the camera in State back on the parent and relative transform it had before its first anchor attach, and clears State. */
+  static void RestoreAnchoredCamera(FRpyAnchoredCamera &State);
 };

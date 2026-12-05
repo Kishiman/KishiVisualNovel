@@ -539,7 +539,7 @@ void UKishiLayeredSpriteWidgetBase::HideShowTransition(const FRpySceneOptions &S
 void UKishiLayeredSpriteWidgetBase::SyncTransition(const FRpySceneOptions &SceneOptions, const TArray<FName> &NamesToShow, const TArray<FName> &NamesToHide)
 {
 	FRpySceneOptions LayerOptions = SceneOptions;
-	if (SceneOptions.with == ERPYTransitionType::MOVE || SceneOptions.with == ERPYTransitionType::EASE)
+	if (SceneOptions.with == ERPYTransitionType::MOVE || SceneOptions.with == ERPYTransitionType::EASE || SceneOptions.with == ERPYTransitionType::WALK)
 	{
 		LayerOptions = PlayMove(SceneOptions);
 	}
@@ -592,11 +592,12 @@ FRpySceneOptions UKishiLayeredSpriteWidgetBase::PlayMove(const FRpySceneOptions 
 	case ERPYTransitionType::BLUR:
 	case ERPYTransitionType::FADE:
 	case ERPYTransitionType::MOVE:
+	case ERPYTransitionType::WALK:
 	case ERPYTransitionType::SHAKE:
 	case ERPYTransitionType::WIPE:
 	case ERPYTransitionType::ZOOM:
 		Method = EInterpolationMethod::Constant;
-		if (SceneOptions.with == ERPYTransitionType::MOVE)
+		if (SceneOptions.with == ERPYTransitionType::MOVE || SceneOptions.with == ERPYTransitionType::WALK)
 		{
 			Result.with = ERPYTransitionType::NONE;
 		}

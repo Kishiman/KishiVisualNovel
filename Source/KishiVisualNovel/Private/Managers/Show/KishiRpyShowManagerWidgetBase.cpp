@@ -70,13 +70,7 @@ void UKishiRpyShowManagerWidgetBase::SetShowManagerState_Implementation(const FR
 ERpyInstructionResult UKishiRpyShowManagerWidgetBase::Show_Implementation(FRpyImage Image, FRpySceneOptions Options)
 {
 	VNSHOW_LOG("Show tag='%s' asset=%s | %s", *Image.tag.ToString(), *Image.asset.ToString(), *DescribeOptions(Options));
-	FRpyShowImageState *Existing = ShowState.imageStates.FindByPredicate([&Image](const FRpyShowImageState &Item)
-																		 { return Item.name == Image.tag; });
-	if (!Existing)
-		Existing = &ShowState.imageStates.AddDefaulted_GetRef();
-	Existing->name = Image.tag;
-	Existing->rpyImage = Image;
-	Existing->options = Options;
+	URpyShowManagerLibrary::RecordShownImage(ShowState, Image, Options);
 	const ERpyInstructionResult Result = GetLayer()->Show(Image, Options, ResolveShowableClass(Image));
 	OnShowRequested(Image, Options);
 	return Result;
@@ -85,16 +79,13 @@ ERpyInstructionResult UKishiRpyShowManagerWidgetBase::Show_Implementation(FRpyIm
 ERpyInstructionResult UKishiRpyShowManagerWidgetBase::Hide_Implementation(FName Tag, FRpySceneOptions Options)
 {
 	VNSHOW_LOG("Hide '%s' | %s", *Tag.ToString(), *DescribeOptions(Options));
-	const int32 Index = ShowState.imageStates.IndexOfByPredicate([Tag](const FRpyShowImageState &Item)
-																 { return Item.name == Tag || Item.rpyImage.tag == Tag; });
-	if (Index == INDEX_NONE)
+	const FName StateTag = URpyShowManagerLibrary::RecordHiddenImage(ShowState, Tag);
+	if (StateTag.IsNone())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("%s: hide '%s' ignored, no image with that tag is shown."), *GetName(), *Tag.ToString());
 		return ERpyInstructionResult::Continue;
 	}
 	OnHideRequested(Tag, Options);
-	const FName StateTag = ShowState.imageStates[Index].name;
-	ShowState.imageStates.RemoveAt(Index);
 	return GetLayer()->Hide(StateTag, Options);
 }
 

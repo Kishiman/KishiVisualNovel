@@ -7,6 +7,7 @@
 
 #include "RpyScriptInterpreter.generated.h"
 
+class AActor;
 class IRpyAudioManager;
 class IRpyChoiceManager;
 class IRpySceneManager;
@@ -29,6 +30,9 @@ public:
   UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "IRpyScriptInterpreter|Required", meta = (ToolTip = "Required: implement this function to shut down the interpreter."))
   void Shutdown();
   virtual void Shutdown_Implementation() { UE_LOG(LogTemp, Error, TEXT("Required Blueprint implementation missing: IRpyScriptInterpreter::Shutdown")); }
+  UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "IRpyScriptInterpreter|Hooks", meta = (ToolTip = "Optional: the actor that hosts the VN, such as the owner of the VN Main Component, set before StartUp. An interpreter with world-space managers looks for them on it, such as a VN Show Manager Component. The default does nothing."))
+  void SetVNHost(AActor *Host);
+  virtual void SetVNHost_Implementation(AActor *Host) {}
   // menus
   UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "IRpyScriptInterpreter|Required", meta = (ToolTip = "Required: return whether the save menu is visible."))
   bool GetSaveMenuVisible() const;

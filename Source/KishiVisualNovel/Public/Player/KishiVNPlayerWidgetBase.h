@@ -24,6 +24,8 @@ class KISHIVISUALNOVEL_API UKishiVNPlayerWidgetBase : public UUserWidget, public
 public:
 	virtual void StartUp_Implementation() override;
 	virtual void Shutdown_Implementation() override;
+	/** Finds world-space managers on Host: a component implementing a manager interface replaces the manager widget of the same kind. */
+	virtual void SetVNHost_Implementation(AActor *Host) override;
 	virtual bool GetSaveMenuVisible_Implementation() const override { return bSaveMenuVisible; }
 	virtual void SetSaveMenuVisible_Implementation(bool bVisible) override;
 	virtual bool GetLoadMenuVisible_Implementation() const override { return bLoadMenuVisible; }
@@ -58,6 +60,14 @@ protected:
 	UUserWidget *ShowManager = nullptr;
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rpy|Managers")
 	UUserWidget *StatementManager = nullptr;
+	/** The actor SetVNHost named, searched for world-space managers. */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rpy|Managers")
+	AActor *VNHost = nullptr;
+	/** World-space managers found on VNHost; when set, they are used instead of SceneManager and ShowManager. */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rpy|Managers")
+	UObject *WorldSceneManager = nullptr;
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rpy|Managers")
+	UObject *WorldShowManager = nullptr;
 	UPROPERTY(BlueprintReadOnly, Category = "Rpy")
 	URpySession *Session = nullptr;
 	UPROPERTY(BlueprintReadOnly, Category = "Rpy")
@@ -97,5 +107,7 @@ protected:
 	virtual void NativeOnInitialized() override;
 	void DiscoverManagers(bool bWarnOnMissing);
 	void WireManagers();
+	/** The manager widgets and the world-space managers, each once. */
+	TArray<UObject *> GetAllManagers() const;
 	void UpdateSaveMenu(ERpySaveMenuMode MenuMode, bool bVisible);
 };

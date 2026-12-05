@@ -68,9 +68,6 @@ protected:
 	/** The backgrounds on SceneCanvas: the current one, and the previous one while the current one's transition plays. */
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rpy|Scene")
 	UKishiShowableLayer *ShowableLayer = nullptr;
-	/** Layer tag of the current background, or None. Each background gets a new tag, so the old one can stay under it during the transition. */
-	FName BackgroundTag;
-	int32 BackgroundCount = 0;
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rpy|Scene")
 	ULevelSequencePlayer *ActiveLevelSequencePlayer = nullptr;
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rpy|Scene")
@@ -87,13 +84,9 @@ protected:
 	/** When set, Reset puts the scene camera back on the parent and relative transform it had before the first anchor attach. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rpy|Scene|Camera")
 	bool bRestoreCameraOnReset = true;
-	/** Camera currently attached to a scene anchor. */
+	/** The camera attached to a scene anchor, and where it was before. */
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rpy|Scene|Camera")
-	AActor *AnchoredCamera = nullptr;
-	UPROPERTY(Transient)
-	USceneComponent *CameraOriginalParent = nullptr;
-	FName CameraOriginalSocket;
-	FTransform CameraOriginalRelativeTransform;
+	FRpyAnchoredCamera AnchoredCamera;
 
 	/** Optional override. Returns the camera actor that scene anchors and level sequences move. The default returns the owning player's view target (URpySceneManagerLibrary::FindSceneCamera). */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Kishi Rpy Scene Manager Widget Base|Hooks")

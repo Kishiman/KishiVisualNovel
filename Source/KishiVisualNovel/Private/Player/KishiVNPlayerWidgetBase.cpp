@@ -3,7 +3,9 @@
 #include "Player/RpyScriptInterpreter.h"
 #include "Player/RpyScriptInterpreterBaseManager.h"
 #include "Save/RpySaveMenu.h"
+#include "Components/ActorComponent.h"
 #include "Components/Widget.h"
+#include "GameFramework/Actor.h"
 #include "Blueprint/WidgetTree.h"
 #include "UObject/UnrealType.h"
 #include "Session/RpySession.h"
@@ -45,8 +47,31 @@ namespace
 		return FoundWidget;
 	}
 
+	/** The first component on Host that implements the manager interface, or None. */
+	template <typename TManagerInterface>
+	UObject *FindManagerComponent(const AActor *Host, const TCHAR *RoleName)
+	{
+		if (!IsValid(Host))
+			return nullptr;
+		UObject *Found = nullptr;
+		for (UActorComponent *Component : Host->GetComponents())
+		{
+			if (!IsValid(Component) || !Component->GetClass()->ImplementsInterface(TManagerInterface::UClassType::StaticClass()))
+				continue;
+			if (Found)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("VN Player Interpreter: %s has several %s manager components ('%s' and '%s'); using the first."), *Host->GetName(), RoleName, *Found->GetName(), *Component->GetName());
+				continue;
+			}
+			Found = Component;
+		}
+		if (Found)
+			UE_LOG(LogTemp, Log, TEXT("VN Player Interpreter: using the world-space %s manager %s on %s."), RoleName, *Found->GetName(), *Host->GetName());
+		return Found;
+	}
+
 	template <typename TInterface>
-	TScriptInterface<TInterface> MakeWidgetInterface(UUserWidget *Widget)
+	TScriptInterface<TInterface> MakeWidgetInterface(UObject *Widget)
 	{
 		TScriptInterface<TInterface> Result;
 		if (IsValid(Widget) && Widget->GetClass()->ImplementsInterface(TInterface::UClassType::StaticClass()))
@@ -60,8 +85,8 @@ namespace
 
 TScriptInterface<IRpyAudioManager> UKishiVNPlayerWidgetBase::GetAudioManager_Implementation() const { return MakeWidgetInterface<IRpyAudioManager>(AudioManager); }
 TScriptInterface<IRpyChoiceManager> UKishiVNPlayerWidgetBase::GetChoiceManager_Implementation() const { return MakeWidgetInterface<IRpyChoiceManager>(ChoiceManager); }
-TScriptInterface<IRpySceneManager> UKishiVNPlayerWidgetBase::GetSceneManager_Implementation() const { return MakeWidgetInterface<IRpySceneManager>(SceneManager); }
-TScriptInterface<IRpyShowManager> UKishiVNPlayerWidgetBase::GetShowManager_Implementation() const { return MakeWidgetInterface<IRpyShowManager>(ShowManager); }
+TScriptInterface<IRpySceneManager> UKishiVNPlayerWidgetBase::GetSceneManager_Implementation() const { return MakeWidgetInterface<IRpySceneManager>(IsValid(WorldSceneManager) ? WorldSceneManager : SceneManager); }
+TScriptInterface<IRpyShowManager> UKishiVNPlayerWidgetBase::GetShowManager_Implementation() const { return MakeWidgetInterface<IRpyShowManager>(IsValid(WorldShowManager) ? WorldShowManager : ShowManager); }
 TScriptInterface<IRpyStatementManager> UKishiVNPlayerWidgetBase::GetStatementManager_Implementation() const { return MakeWidgetInterface<IRpyStatementManager>(StatementManager); }
 
 void UKishiVNPlayerWidgetBase::NativeOnInitialized()
@@ -81,10 +106,13 @@ void UKishiVNPlayerWidgetBase::DiscoverManagers(bool bWarnOnMissing)
 		WidgetTree->GetAllWidgets(Widgets);
 	}
 
+	// A world-space manager on the VN host replaces the widget of its kind, so a missing widget is then expected.
+	WorldSceneManager = FindManagerComponent<IRpySceneManager>(VNHost, TEXT("Scene"));
+	WorldShowManager = FindManagerComponent<IRpyShowManager>(VNHost, TEXT("Show"));
 	AudioManager = FindManagerWidget<IRpyAudioManager>(Widgets, TEXT("Audio"), bWarnOnMissing);
 	ChoiceManager = FindManagerWidget<IRpyChoiceManager>(Widgets, TEXT("Choice"), bWarnOnMissing);
-	SceneManager = FindManagerWidget<IRpySceneManager>(Widgets, TEXT("Scene"), bWarnOnMissing);
-	ShowManager = FindManagerWidget<IRpyShowManager>(Widgets, TEXT("Show"), bWarnOnMissing);
+	SceneManager = FindManagerWidget<IRpySceneManager>(Widgets, TEXT("Scene"), bWarnOnMissing && !WorldSceneManager);
+	ShowManager = FindManagerWidget<IRpyShowManager>(Widgets, TEXT("Show"), bWarnOnMissing && !WorldShowManager);
 	StatementManager = FindManagerWidget<IRpyStatementManager>(Widgets, TEXT("Statement"), bWarnOnMissing);
 
 	// The save menu is optional. A widget named SaveMenu is bound; otherwise find one by interface.
@@ -100,17 +128,33 @@ void UKishiVNPlayerWidgetBase::WireManagers()
 	TScriptInterface<IRpyScriptInterpreter> Self;
 	Self.SetObject(this);
 	Self.SetInterface(Cast<IRpyScriptInterpreter>(this));
-	for (UUserWidget *Widget : {AudioManager, ChoiceManager, SceneManager, ShowManager, StatementManager})
+	for (UObject *Manager : GetAllManagers())
 	{
-		if (IsValid(Widget) && Widget->GetClass()->ImplementsInterface(URpyScriptInterpreterBaseManager::StaticClass()))
-		{
-			IRpyScriptInterpreterBaseManager::Execute_SetInterpreter(Widget, Self);
-		}
+		IRpyScriptInterpreterBaseManager::Execute_SetInterpreter(Manager, Self);
 	}
 	if (IsValid(SaveMenu) && SaveMenu->GetClass()->ImplementsInterface(URpySaveMenu::StaticClass()))
 	{
 		IRpySaveMenu::Execute_SetInterpreter(SaveMenu, Self);
 	}
+}
+
+TArray<UObject *> UKishiVNPlayerWidgetBase::GetAllManagers() const
+{
+	TArray<UObject *> Managers;
+	for (UObject *Manager : {static_cast<UObject *>(AudioManager), static_cast<UObject *>(ChoiceManager), static_cast<UObject *>(SceneManager),
+							 static_cast<UObject *>(ShowManager), static_cast<UObject *>(StatementManager), WorldSceneManager, WorldShowManager})
+	{
+		if (IsValid(Manager) && Manager->GetClass()->ImplementsInterface(URpyScriptInterpreterBaseManager::StaticClass()))
+			Managers.AddUnique(Manager);
+	}
+	return Managers;
+}
+
+void UKishiVNPlayerWidgetBase::SetVNHost_Implementation(AActor *Host)
+{
+	VNHost = Host;
+	DiscoverManagers(false);
+	WireManagers();
 }
 
 void UKishiVNPlayerWidgetBase::StartUp_Implementation()
@@ -123,13 +167,9 @@ void UKishiVNPlayerWidgetBase::StartUp_Implementation()
 
 void UKishiVNPlayerWidgetBase::Shutdown_Implementation()
 {
-	const TArray<UUserWidget *> Managers = {AudioManager, ChoiceManager, SceneManager, ShowManager, StatementManager};
-	for (UUserWidget *Widget : Managers)
+	for (UObject *Manager : GetAllManagers())
 	{
-		if (IsValid(Widget) && Widget->GetClass()->ImplementsInterface(URpyScriptInterpreterBaseManager::StaticClass()))
-		{
-			IRpyScriptInterpreterBaseManager::Execute_Reset(Widget);
-		}
+		IRpyScriptInterpreterBaseManager::Execute_Reset(Manager);
 	}
 	if (bSaveMenuVisible)
 		IRpyScriptInterpreter::Execute_SetSaveMenuVisible(this, false);

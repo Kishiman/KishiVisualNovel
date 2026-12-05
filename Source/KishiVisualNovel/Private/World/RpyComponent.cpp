@@ -85,6 +85,8 @@ bool URpyComponent::InitializeInterpreterForSession(URpySession *TargetSession)
 
   TargetSession->interpreter = Interpreter;
   TargetSession->OnScriptComplete.AddUniqueDynamic(this, &URpyComponent::HandleSessionScriptComplete);
+  // World-space managers on the owner (a VN Show or Scene Manager Component) replace the VN player's widgets of the same kind.
+  IRpyScriptInterpreter::Execute_SetVNHost(InterpreterObject, GetOwner());
   IRpyScriptInterpreter::Execute_SetSession(InterpreterObject, TargetSession);
   IRpyScriptInterpreter::Execute_StartUp(InterpreterObject);
 

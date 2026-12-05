@@ -46,9 +46,18 @@ To run commands at the same time, put them in `<together>`. Every command in it 
 
 A `<together>` holds only commands that run and finish on their own: `say`, `show`, `hide`, `scene`, `pause`, `play`, `queue`, `voice`, `stop`, `set` and registered custom commands. Labels, menus, conditions, jumps, calls, returns and nested `<together>` blocks are rejected when the script is imported. If two commands in a block use the same tag, the later one wins: a `show` of a sprite that is still fading out from a `hide` ends the hide and brings the sprite back in.
 
-A transition name states the effect only, never a direction in time: the same name plays the transition both ways, so `fade` fades a `show` in and a `hide` out, and `zoom` covers both directions (there is no `zoomin` or `zoomout`). The built-in names are `fade`, `blur`, `zoom`, `shake`, `wipe`, `ease`, `move` and the directional `ease`/`move` forms below. `dissolve` is not one of them: it was the same effect as `fade`, so write `fade`.
+A transition name states the effect only, never a direction in time: the same name plays the transition both ways, so `fade` fades a `show` in and a `hide` out, and `zoom` covers both directions (there is no `zoomin` or `zoomout`). The built-in names are `fade`, `blur`, `zoom`, `shake`, `wipe`, `ease`, `move`, `walk` and the directional `ease`/`move` forms below. `dissolve` is not one of them: it was the same effect as `fade`, so write `fade`.
 
 A direction suffix on `ease` or `move` (`easeleft`, `movetop` and so on) names the screen edge the image travels from, not a direction in time; the accepted suffixes are `left`, `right`, `top` (or `up`) and `bottom` (or `down`). They slide in an image that is entering. Showing an image that is already on screen, at the same position, does not move it; hide it first to replay its entrance.
+
+`position` on a `show` places the image: `left`, `right`, `center` and `truecenter` are named screen positions, and a vector such as `position="(0.4,0)"` is a fraction of the screen (or of a world-space stage) from its bottom center, X to the right and Y down. Any other name is a show anchor in the level, used by a world-space show manager (the VN Show Manager Component): `position="throne"` stands the image on the VN Show Anchor Component named `throne`, facing along its arrow. On the VN player's widget an anchor name logs a warning and shows the image at the center.
+
+`walk` moves an image that is already shown to its new position. With a world-space show manager that maps the image to a Character, the character walks there on the navigation mesh and turns to the new position's facing, and the script waits until it arrives, however long that takes; a click puts it there at once. Other images travel there in a straight line over the `duration`. Without a transition, a shown character cuts to its new position, as an image does; `move` and `ease` glide it there.
+
+```xml
+<show asset="augustina" position="door" />
+<show asset="augustina" position="throne" transition="walk" />
+```
 
 Any additional command attributes are optional props and are stored in each instruction's `FRpyInstructionProps`. The props API provides typed getters and setters plus cloning. The XML importer infers booleans and numeric values; other attributes are strings. Registered C++ commands can extend the instruction vocabulary.
 

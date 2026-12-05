@@ -109,7 +109,6 @@ void UKishiRpySceneManagerWidgetBase::SetSceneManagerState_Implementation(const 
 {
 	UKishiShowableLayer *SceneLayer = GetLayer();
 	SceneLayer->Reset();
-	BackgroundTag = NAME_None;
 	TGuardValue<bool> Restoring(SceneLayer->bRestoringState, true);
 	URpySceneManagerLibrary::SetSceneManagerState_Default(this, State);
 }
@@ -126,9 +125,7 @@ ERpyInstructionResult UKishiRpySceneManagerWidgetBase::Scene_Implementation(FRpy
 	if (Image.asset.IsNull())
 	{
 		// "scene _" clears the background, with its transition.
-		if (!BackgroundTag.IsNone())
-			Result = SceneLayer->Hide(BackgroundTag, Options);
-		BackgroundTag = NAME_None;
+		Result = SceneLayer->ClearBackground(Options);
 		OnSceneRequested(Image, Options);
 		return Result;
 	}
@@ -141,22 +138,7 @@ ERpyInstructionResult UKishiRpySceneManagerWidgetBase::Scene_Implementation(FRpy
 		return Result;
 	}
 	const TSubclassOf<UObject> ShowableClass = URpyShowManagerLibrary::ResolveShowableClass(Asset, EKishiShowableSpace::Widget, ShowableClassOverrides);
-	// A new tag for every background, so the previous one stays under it while its transition plays.
-	FRpyImage Background = Image;
-	Background.tag = FName(TEXT("Background"), ++BackgroundCount);
-	Result = SceneLayer->Show(Background, Options, ShowableClass);
-	if (Result == ERpyInstructionResult::Failed)
-	{
-		// Reported as Failed; the session applies the Failed Instruction Policy, and the previous background stays.
-		UE_LOG(LogTemp, Error, TEXT("%s: could not display scene image '%s' (%s)."), *GetName(), *Image.tag.ToString(), *Image.asset.ToString());
-		SceneLayer->RemoveShowable(Background.tag);
-	}
-	else
-	{
-		if (!BackgroundTag.IsNone())
-			SceneLayer->RetireShowable(BackgroundTag, URpyShowManagerLibrary::MakeShowableOptions(Options).Duration, Background.tag);
-		BackgroundTag = Background.tag;
-	}
+	Result = SceneLayer->ReplaceBackground(Image, Options, ShowableClass);
 	OnSceneRequested(Image, Options);
 	return Result;
 }
@@ -179,19 +161,7 @@ USceneComponent *UKishiRpySceneManagerWidgetBase::FindSceneAnchor_Implementation
 
 bool UKishiRpySceneManagerWidgetBase::AttachCameraToAnchor(AActor *Camera, USceneComponent *Anchor)
 {
-	if (!IsValid(Camera) || !IsValid(Anchor) || Anchor->GetOwner() == Camera || !Camera->GetRootComponent())
-		return URpySceneManagerLibrary::AttachCameraToAnchor(Camera, Anchor);
-	if (AnchoredCamera != Camera)
-	{
-		// A different camera: put the previous one back, then remember where this one came from.
-		RestoreSceneCamera();
-		USceneComponent *CameraRoot = Camera->GetRootComponent();
-		AnchoredCamera = Camera;
-		CameraOriginalParent = CameraRoot->GetAttachParent();
-		CameraOriginalSocket = CameraRoot->GetAttachSocketName();
-		CameraOriginalRelativeTransform = CameraRoot->GetRelativeTransform();
-	}
-	return URpySceneManagerLibrary::AttachCameraToAnchor(Camera, Anchor);
+	return URpySceneManagerLibrary::AttachAnchoredCamera(AnchoredCamera, Camera, Anchor);
 }
 
 bool UKishiRpySceneManagerWidgetBase::PlaySceneSequence(ULevelSequence *Sequence, AActor *Camera)
@@ -209,18 +179,7 @@ void UKishiRpySceneManagerWidgetBase::StopSceneSequence()
 
 void UKishiRpySceneManagerWidgetBase::RestoreSceneCamera()
 {
-	if (IsValid(AnchoredCamera))
-		if (USceneComponent *CameraRoot = AnchoredCamera->GetRootComponent())
-		{
-			if (IsValid(CameraOriginalParent))
-				CameraRoot->AttachToComponent(CameraOriginalParent, FAttachmentTransformRules::KeepRelativeTransform, CameraOriginalSocket);
-			else
-				CameraRoot->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
-			CameraRoot->SetRelativeTransform(CameraOriginalRelativeTransform);
-		}
-	AnchoredCamera = nullptr;
-	CameraOriginalParent = nullptr;
-	CameraOriginalSocket = NAME_None;
+	URpySceneManagerLibrary::RestoreAnchoredCamera(AnchoredCamera);
 }
 
 bool UKishiRpySceneManagerWidgetBase::ApplySceneCameraTransition(const FRpySceneOptions &Options)
@@ -247,13 +206,9 @@ void UKishiRpySceneManagerWidgetBase::Reset_Implementation()
 	if (bRestoreCameraOnReset)
 		RestoreSceneCamera();
 	else
-	{
-		AnchoredCamera = nullptr;
-		CameraOriginalParent = nullptr;
-	}
+		AnchoredCamera = FRpyAnchoredCamera();
 	if (ShowableLayer)
 		ShowableLayer->Reset();
-	BackgroundTag = NAME_None;
 	SceneState = FRpySceneManagerState();
 	UKishiRpyManagerWidgetBase::Reset_Implementation();
 }

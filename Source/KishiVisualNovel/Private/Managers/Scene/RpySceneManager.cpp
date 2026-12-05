@@ -168,3 +168,32 @@ FGuid URpySceneManagerLibrary::FindSequenceCameraBinding(UMovieScene *MovieScene
 }
 
 #undef VNSCENE_LIB_LOG
+
+bool URpySceneManagerLibrary::AttachAnchoredCamera(FRpyAnchoredCamera &State, AActor *Camera, USceneComponent *Anchor)
+{
+	if (IsValid(Camera) && IsValid(Anchor) && Anchor->GetOwner() != Camera && Camera->GetRootComponent() && State.Camera != Camera)
+	{
+		// A different camera: put the previous one back, then remember where this one came from.
+		RestoreAnchoredCamera(State);
+		USceneComponent *CameraRoot = Camera->GetRootComponent();
+		State.Camera = Camera;
+		State.OriginalParent = CameraRoot->GetAttachParent();
+		State.OriginalSocket = CameraRoot->GetAttachSocketName();
+		State.OriginalRelativeTransform = CameraRoot->GetRelativeTransform();
+	}
+	return AttachCameraToAnchor(Camera, Anchor);
+}
+
+void URpySceneManagerLibrary::RestoreAnchoredCamera(FRpyAnchoredCamera &State)
+{
+	if (IsValid(State.Camera))
+		if (USceneComponent *CameraRoot = State.Camera->GetRootComponent())
+		{
+			if (IsValid(State.OriginalParent))
+				CameraRoot->AttachToComponent(State.OriginalParent, FAttachmentTransformRules::KeepRelativeTransform, State.OriginalSocket);
+			else
+				CameraRoot->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
+			CameraRoot->SetRelativeTransform(State.OriginalRelativeTransform);
+		}
+	State = FRpyAnchoredCamera();
+}

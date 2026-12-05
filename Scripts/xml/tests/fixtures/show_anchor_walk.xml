@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<visualNovel version="1">
+  <!-- show: show anchors and the walk transition, on a world-space show manager.
+       Prerequisites: a VN Show Manager Component on the VN host actor, and two VN Show Anchor
+       Components in the level named anchor_a and anchor_b. To test a character, map sylvie to a
+       Character Blueprint in the component's Image Actor Classes, and cover both anchors with a
+       Nav Mesh Bounds Volume.
+       Expected: sylvie stands on anchor_a facing along its arrow. With transition="walk" she
+       goes to anchor_b (a character walks and then turns to the anchor's arrow; a sprite slides
+       across), and the next line appears only once she has arrived; a click during the walk
+       puts her there at once. Without a transition she cuts back to anchor_a. An unknown anchor
+       name logs a warning and shows her at the stage center. On the VN player's widget (no show
+       component) every anchor name logs a warning and shows her at the center. -->
+  <label name="start">
+    <show asset="sylvie" attributes="green normal" position="anchor_a" />
+    <say>position="anchor_a"</say>
+    <show asset="sylvie" attributes="green normal" position="anchor_b" transition="walk" duration="1.5" />
+    <say>transition="walk" to anchor_b: this line waits for the arrival</say>
+    <show asset="sylvie" attributes="green smile" position="anchor_a" />
+    <say>no transition: a cut back to anchor_a</say>
+    <show asset="sylvie" attributes="green normal" position="no_such_anchor" />
+    <say>position="no_such_anchor": a warning, and the stage center</say>
+    <hide tag="sylvie" />
+    <return />
+  </label>
+</visualNovel>

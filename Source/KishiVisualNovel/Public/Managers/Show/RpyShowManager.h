@@ -61,4 +61,9 @@ public:
 
   UFUNCTION(BlueprintCallable, Category = "Rpy Show Manager Library", meta = (ToolTip = "Forward a dialogue viseme to the speaker's showable if it implements ILayeredSpriteHandler. Does nothing otherwise."))
   static void ForwardSpeakerViseme(UObject *Speaker, EMouthViseme Viseme, float TimeOffset);
+
+  /** Record a shown image in State under its tag, replacing that tag's previous entry. */
+  static void RecordShownImage(FRpyShowManagerState &State, const FRpyImage &Image, const FRpySceneOptions &Options);
+  /** Remove the image hidden by Tag (its state name or its image tag) from State. Returns the state name it was shown under, or None when no image has that tag. */
+  static FName RecordHiddenImage(FRpyShowManagerState &State, FName Tag);
 };

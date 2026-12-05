@@ -76,6 +76,8 @@ enum class ERPYTransitionType : uint8
 	WIPE,
 	ZOOM,
 	LEVEL_SEQUENCE,
+	/** A character walks to its new position on the navigation mesh; other showables travel there in a straight line. */
+	WALK,
 };
 
 UENUM(BlueprintType)

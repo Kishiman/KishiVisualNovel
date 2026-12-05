@@ -17,7 +17,9 @@ enum class EKishiAnimationType : uint8
 	Wipe,
 	Bounce,
 	Spin,
-	Pulse
+	Pulse,
+	/** Travel to a new position: a character walks there on the navigation mesh, other showables move in a straight line. */
+	Walk
 };
 
 UENUM(BlueprintType)
