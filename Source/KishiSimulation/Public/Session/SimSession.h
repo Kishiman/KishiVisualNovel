@@ -132,6 +132,9 @@ public:
 	/** Simulated seconds since the start. */
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	int32 GetClock() const { return Clock; }
+	/** The clock with the part of the next second that has already gone by, for smooth movement on screen. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	float GetSmoothClock() const { return Clock + TimeLeftOver; }
 	/** The ending reached, or None while the run goes on. */
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	FName GetEnding() const { return Ending; }

@@ -1,9 +1,12 @@
 #include "Case/SimCaseLoader.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Session/SimSession.h"
+#include "World/SimAnchorActor.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -239,6 +242,43 @@ bool FSimSessionTest::RunTest(const FString &)
 	TestEqual(TEXT("5 whole steps"), Session.GetClock(), 5);
 	Session.Advance(0.05f);
 	TestEqual(TEXT("the rest is kept"), Session.GetClock(), 6);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSimAnchorTest, "KishiSimulation.Anchors", SimTestFlags)
+bool FSimAnchorTest::RunTest(const FString &)
+{
+	FSimCase Case;
+	for (const TCHAR *Id : {TEXT("house"), TEXT("kitchen"), TEXT("attic")})
+	{
+		Case.Locations.AddDefaulted_GetRef().Id = Id;
+	}
+	Case.Locations[1].Parent = TEXT("house");
+	FSimLink Link;
+	Link.To = TEXT("kitchen");
+	Case.Locations[2].Links.Add(Link);
+
+	UWorld *World = UWorld::CreateWorld(EWorldType::Game, false);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	for (const TCHAR *Name : {TEXT("house"), TEXT("house.cat"), TEXT("house.cat")})
+	{
+		World->SpawnActor<ASimAnchorActor>()->Anchor->AnchorName = Name;
+	}
+	TArray<FString> Problems;
+	const FSimAnchorSet Anchors = USimAnchorLibrary::CollectAnchors(World, Case, Problems);
+	TestEqual(TEXT("reports the duplicate and the missing anchor"), Problems.Num(), 2);
+
+	const auto Find = [&](FName Location, FName Entity) {
+		const USimAnchorComponent *Found = Cast<USimAnchorComponent>(USimAnchorLibrary::FindAnchor(Anchors, Case, Location, Entity));
+		return Found ? Found->AnchorName : NAME_None;
+	};
+	TestEqual(TEXT("own spot"), Find(TEXT("house"), TEXT("cat")), FName(TEXT("house.cat")));
+	TestEqual(TEXT("shared spot"), Find(TEXT("house"), TEXT("dog")), FName(TEXT("house")));
+	TestEqual(TEXT("parent"), Find(TEXT("kitchen"), TEXT("dog")), FName(TEXT("house")));
+	TestEqual(TEXT("none"), Find(TEXT("attic"), TEXT("dog")), FName());
+
+	GEngine->DestroyWorldContext(World);
+	World->DestroyWorld(false);
 	return true;
 }
 
