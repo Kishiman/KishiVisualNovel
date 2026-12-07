@@ -54,7 +54,7 @@ KishiVisualNovel is an Unreal Engine 4.27 plugin for dialogue and visual-novel s
 After every code change, build the project using the UE 4.27 editor target. Run this command from the UE 4.27 installation directory (the folder containing `Engine`):
 
 ```powershell
-Engine\Build\BatchFiles\Build.bat JailBrainEditor Win64 Development D:\Projects\Unreal\JailBrain\JailBrain.uproject -waitmutex
+Engine\Build\BatchFiles\Build.bat JailBrainEditor Win64 Development <repo>\JailBrain.uproject -waitmutex
 ```
 
 Wait for the build process to finish. Inspect its complete output and exit code for compiler errors, UnrealHeaderTool errors, and warnings that indicate a failed build. If the build fails, fix the reported issues and rerun the same command; report any remaining errors instead of claiming success. For documentation-only edits, a build is not required unless the edit changes code snippets that are compiled as part of the project.
