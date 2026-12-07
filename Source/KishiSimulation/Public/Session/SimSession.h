@@ -1,0 +1,282 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Case/SimCaseTypes.h"
+#include "UObject/Object.h"
+
+#include "SimSession.generated.h"
+
+class USimCaseAsset;
+
+/** The comments say what Subject, Id, From, Value and Seconds mean for each type. */
+UENUM(BlueprintType)
+enum class ESimEventType : uint8
+{
+	/** Subject began the objective Id. */
+	ObjectiveStarted,
+	/** Subject finished the objective Id. */
+	ObjectiveResolved,
+	/** Subject dropped the objective From for Id. From is None if the subject was idle. */
+	ObjectiveInterrupted,
+	/** Subject went back to the objective Id. */
+	ObjectiveResumed,
+	/** Subject walks from the location From to Id, which are linked, and takes Seconds. */
+	MoveStarted,
+	/** Subject reached the location Id. */
+	MoveEnded,
+	/** Subject was put at the location Id without walking. None: removed from the map. */
+	Placed,
+	/** The object Id went to Subject, or to the location From if Subject is None. */
+	PossessionChanged,
+	/** The object Id is now in the state From. */
+	ObjectStateChanged,
+	/** The environment key Id is now Value. */
+	EnvironmentChanged,
+	/** Subject now believes that the attribute Id of From is Value. */
+	BeliefChanged,
+	/** Subject raised the profiling flag Id. Sent once per run for each flag. */
+	FlagRaised,
+	/** The keyword Id made Subject change what they do. */
+	InjectAccepted,
+	/** The keyword Id could have worked on Subject, but the trait From was too strong. */
+	InjectResisted,
+	/** The keyword Id means nothing to Subject right now. */
+	InjectIgnored,
+	/** The conversation Id opened and stays open for Seconds. Subject is who decides. */
+	ConversationOpened,
+	/** The conversation Id closed with the outcome From. Subject is who decided. */
+	ConversationClosed,
+	/** The run reached the ending Id. */
+	CaseEnded
+};
+
+/** Something that happened in the simulation. */
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimEvent
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Sim")
+	int32 Time = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Sim")
+	ESimEventType Type = ESimEventType::ObjectiveStarted;
+	UPROPERTY(BlueprintReadOnly, Category = "Sim")
+	FName Subject;
+	UPROPERTY(BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(BlueprintReadOnly, Category = "Sim")
+	FName From;
+	UPROPERTY(BlueprintReadOnly, Category = "Sim")
+	FString Value;
+	UPROPERTY(BlueprintReadOnly, Category = "Sim")
+	int32 Seconds = 0;
+
+	FString ToString() const;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FSimEventSignature, const FSimEvent &, Event);
+
+/**
+ * Runs a case. It owns all state and decides where everyone is; the world only displays it, so a run needs no map.
+ * Time moves in steps of one simulated second, and the same input at the same times always gives the same log.
+ * Player input is applied at the start of the next step.
+ */
+UCLASS(BlueprintType)
+class KISHISIMULATION_API USimSession : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Sent after each step, in order. */
+	UPROPERTY(BlueprintAssignable, Category = "Sim Session")
+	FSimEventSignature OnEvent;
+
+	/** Simulated seconds per real second, used by Advance. 0 freezes the simulation. */
+	UPROPERTY(BlueprintReadWrite, Category = "Sim Session")
+	float TimeScale = 1.f;
+
+	/** Start a run from the beginning. SuspectTraitShift moves the suspect's trait values, within their ranges: what earlier runs taught the player. */
+	UFUNCTION(BlueprintCallable, Category = "Sim Session", meta = (AutoCreateRefTerm = "SuspectTraitShift"))
+	void Start(const USimCaseAsset *CaseAsset, const TMap<FName, float> &SuspectTraitShift);
+	void StartCase(const FSimCase &InCase, const TMap<FName, float> &SuspectTraitShift = TMap<FName, float>());
+
+	/** Run the steps that fit in this much real time. Stops early if a listener focuses a conversation or changes TimeScale. */
+	UFUNCTION(BlueprintCallable, Category = "Sim Session")
+	void Advance(float DeltaSeconds);
+
+	/** Run one simulated second. Returns false if the run is over, not started, or stopped by a focused conversation. */
+	UFUNCTION(BlueprintCallable, Category = "Sim Session")
+	bool Step();
+
+	/** Put a keyword in a subject's mind. During a conversation it waits until the subject is free. Returns false if either is unknown or the run is over. */
+	UFUNCTION(BlueprintCallable, Category = "Sim Session")
+	bool Inject(FName Subject, FName Keyword);
+
+	/** Stop the clock to play out an open conversation. */
+	UFUNCTION(BlueprintCallable, Category = "Sim Session")
+	bool FocusConversation(FName Conversation);
+
+	/** End the focused conversation with one of its available outcomes, or None for what would have happened without the player. Returns false, and stays focused, if the outcome isn't available. */
+	UFUNCTION(BlueprintCallable, Category = "Sim Session")
+	bool FinishConversation(FName Outcome);
+
+	/** The outcomes the player can choose now in an open conversation: those that fit somewhere in the deciding subject's trait ranges. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	TArray<FName> GetAvailableOutcomes(FName Conversation) const;
+
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	TArray<FName> GetOpenConversations() const;
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	FName GetFocusedConversation() const { return Focused; }
+
+	/** Simulated seconds since the start. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	int32 GetClock() const { return Clock; }
+	/** The ending reached, or None while the run goes on. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	FName GetEnding() const { return Ending; }
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	const FSimCase &GetCase() const { return Case; }
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	const TArray<FSimEvent> &GetLog() const { return Log; }
+	/** The profiling flags raised in this run, in order. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	const TArray<FName> &GetFlags() const { return Flags; }
+
+	/** The last place the subject reached. None: not on the map. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	FName GetSubjectLocation(FName Subject) const;
+	/** The subject's objectives, the current one last. The ones before it were interrupted. Empty when idle. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	TArray<FName> GetObjectiveStack(FName Subject) const;
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	bool GetTrait(FName Subject, FName Trait, FSimTrait &OutTrait) const;
+	/** Returns false if the subject believes nothing about it. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	bool GetBelief(FName Subject, FName Entity, FName Attribute, FString &OutValue) const;
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	FString GetEnvironment(FName Key) const { return Environment.FindRef(Key); }
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	FName GetObjectState(FName Object) const;
+	/** The subject or location that has the object. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	FName GetObjectHolder(FName Object) const;
+
+private:
+	struct FActiveObjective
+	{
+		int32 Index = INDEX_NONE;
+		/** Where it happens, decided when it begins. */
+		FName Location;
+		int32 Elapsed = 0;
+		bool bBegun = false;
+		bool bConversationClosed = false;
+	};
+
+	struct FRuleState
+	{
+		bool bTrue = false;
+		/** Already dealt with. Cleared when the condition becomes false. */
+		bool bHandled = false;
+	};
+
+	/** Same index as the subject in Case.Subjects. */
+	struct FSubjectState
+	{
+		FName Location;
+		/** Set while walking along a link. */
+		FName MovingTo;
+		int32 MoveSecondsLeft = 0;
+		TMap<FName, FSimTrait> Traits;
+		TMap<FName, TMap<FName, FString>> Beliefs;
+		/** The current objective is the last one. */
+		TArray<FActiveObjective> Stack;
+		int32 NextObjective = 0;
+		bool bPlanAbandoned = false;
+		bool bRemoved = false;
+		/** The open conversation the subject is in. */
+		FName Conversation;
+		/** The current objective is finished, as of this step's checks. */
+		bool bResolves = false;
+		/** Same index as in FSimSubject::Interruptions. */
+		TArray<FRuleState> Rules;
+	};
+
+	/** Same index as the object in Case.Objects. */
+	struct FObjectState
+	{
+		FName HolderSubject;
+		FName HolderLocation;
+		FName State;
+	};
+
+	struct FOpenConversation
+	{
+		FName Id;
+		/** The subject whose objective opened it. */
+		int32 Opener = INDEX_NONE;
+		int32 SecondsLeft = 0;
+		bool bFinishedByPlayer = false;
+		FName ChosenOutcome;
+	};
+
+	struct FPendingInject
+	{
+		int32 Subject = INDEX_NONE;
+		FName Keyword;
+	};
+
+	enum class ERuleResult : uint8
+	{
+		NotApplicable,
+		Fired,
+		Resisted
+	};
+
+	bool CanStep() const { return bStarted && Ending.IsNone() && Focused.IsNone(); }
+
+	// One step, in this order.
+	/** Counts the second that just passed for everyone who spent it on their objective. */
+	void CountElapsed();
+	void UpdateConversations();
+	void ApplyInjects();
+	void MoveSubjects();
+	/** Evaluates every condition before anything changes, so the order of subjects can't change the result. */
+	void EvaluateConditions();
+	void FireInterruptions();
+	void ResolveObjectives();
+	void StartObjectives();
+	void OpenConversations();
+	void UpdateObjectStates();
+	void CheckEndings();
+
+	void CloseConversation(const FOpenConversation &Open);
+	ERuleResult FireRule(int32 SubjectIndex, int32 RuleIndex);
+	void ApplyEffects(const FSimEffects &Effects, FName Source);
+	bool EvaluateForSubject(const FSimFormula &Formula, int32 SubjectIndex) const;
+	/** bAnywhereInRange: the player decides, so the whole trait range counts. Otherwise only the trait's value does. */
+	bool OutcomeFits(const FSimOutcome &Outcome, int32 SubjectIndex, bool bAnywhereInRange) const;
+
+	int32 FindSubject(FName Subject) const;
+	FSimEvent &AddEvent(ESimEventType Type, FName Subject, FName Id, FName From = NAME_None);
+	void BroadcastFrom(int32 FirstEvent);
+
+	/** A copy, so reimporting the asset can't disturb a run. */
+	UPROPERTY()
+	FSimCase Case;
+
+	bool bStarted = false;
+	/** Counts the runs, to notice a listener starting a new one. */
+	int32 Run = 0;
+	int32 Clock = 0;
+	float TimeLeftOver = 0.f;
+	FName Ending;
+	FName Focused;
+	TMap<FName, FString> Environment;
+	TArray<FSubjectState> Subjects;
+	TArray<FObjectState> Objects;
+	TArray<FOpenConversation> Conversations;
+	TArray<FPendingInject> Injects;
+	TArray<FName> Flags;
+	TArray<FSimEvent> Log;
+};

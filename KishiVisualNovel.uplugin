@@ -26,6 +26,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "KishiSimulation",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "KishiVisualNovelImporter",
 			"Type": "Editor",
 			"LoadingPhase": "Default"

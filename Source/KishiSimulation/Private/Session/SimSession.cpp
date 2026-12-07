@@ -1,0 +1,777 @@
+#include "Session/SimSession.h"
+
+#include "Case/SimCaseAsset.h"
+#include "KishiSimulation.h"
+
+FString FSimEvent::ToString() const
+{
+	FString Text = FString::Printf(TEXT("%02d:%02d:%02d %s"), Time / 3600, Time / 60 % 60, Time % 60, *StaticEnum<ESimEventType>()->GetNameStringByValue(static_cast<int64>(Type)));
+	const auto Add = [&Text](const TCHAR *Label, const FString &FieldText) { Text += FString::Printf(TEXT(" %s=%s"), Label, *FieldText); };
+	if (!Subject.IsNone())
+	{
+		Add(TEXT("subject"), Subject.ToString());
+	}
+	Add(TEXT("id"), Id.ToString());
+	if (!From.IsNone())
+	{
+		Add(TEXT("from"), From.ToString());
+	}
+	if (!Value.IsEmpty())
+	{
+		Add(TEXT("value"), Value);
+	}
+	if (Seconds > 0)
+	{
+		Add(TEXT("seconds"), FString::FromInt(Seconds));
+	}
+	return Text;
+}
+
+void USimSession::Start(const USimCaseAsset *CaseAsset, const TMap<FName, float> &SuspectTraitShift)
+{
+	if (!CaseAsset || CaseAsset->Data.Subjects.Num() == 0)
+	{
+		UE_LOG(LogKishiSimulation, Error, TEXT("Can't start the simulation: the case asset %s is missing or was never imported"), *GetNameSafe(CaseAsset));
+		return;
+	}
+	StartCase(CaseAsset->Data, SuspectTraitShift);
+}
+
+void USimSession::StartCase(const FSimCase &InCase, const TMap<FName, float> &SuspectTraitShift)
+{
+	if (&InCase != &Case)
+	{
+		Case = InCase;
+	}
+	bStarted = true;
+	++Run;
+	Clock = 0;
+	TimeLeftOver = 0.f;
+	Ending = NAME_None;
+	Focused = NAME_None;
+	Environment = Case.Environment;
+	Conversations.Reset();
+	Injects.Reset();
+	Flags.Reset();
+	Log.Reset();
+
+	Subjects.Reset();
+	for (const FSimSubject &Subject : Case.Subjects)
+	{
+		FSubjectState &State = Subjects.AddDefaulted_GetRef();
+		State.Location = Subject.StartLocation;
+		State.Traits = Subject.Traits;
+		State.Rules.SetNum(Subject.Interruptions.Num());
+		if (Subject.Id == Case.Suspect)
+		{
+			for (const auto &Shift : SuspectTraitShift)
+			{
+				if (FSimTrait *Trait = State.Traits.Find(Shift.Key))
+				{
+					Trait->Value = FMath::Clamp(Trait->Value + Shift.Value, Trait->Min, Trait->Max);
+				}
+			}
+		}
+		AddEvent(ESimEventType::Placed, Subject.Id, Subject.StartLocation);
+	}
+
+	Objects.Reset();
+	for (const FSimObject &Object : Case.Objects)
+	{
+		FObjectState &State = Objects.AddDefaulted_GetRef();
+		State.HolderSubject = Object.HolderSubject;
+		State.HolderLocation = Object.HolderLocation;
+		AddEvent(ESimEventType::PossessionChanged, State.HolderSubject, Object.Id, State.HolderLocation);
+	}
+	StartObjectives();
+	OpenConversations();
+	UpdateObjectStates();
+	BroadcastFrom(0);
+}
+
+void USimSession::Advance(float DeltaSeconds)
+{
+	if (!CanStep())
+	{
+		return;
+	}
+	const float Scale = TimeScale;
+	TimeLeftOver += DeltaSeconds * FMath::Max(Scale, 0.f);
+	while (TimeLeftOver >= 1.f)
+	{
+		TimeLeftOver -= 1.f;
+		// Time gathered at the old speed, or before the clock stopped, must not run on.
+		if (!Step() || !CanStep() || TimeScale != Scale)
+		{
+			TimeLeftOver = 0.f;
+		}
+	}
+}
+
+bool USimSession::Step()
+{
+	if (!CanStep())
+	{
+		return false;
+	}
+	const int32 FirstEvent = Log.Num();
+	++Clock;
+	CountElapsed();
+	UpdateConversations();
+	ApplyInjects();
+	MoveSubjects();
+	EvaluateConditions();
+	FireInterruptions();
+	ResolveObjectives();
+	StartObjectives();
+	OpenConversations();
+	UpdateObjectStates();
+	CheckEndings();
+	BroadcastFrom(FirstEvent);
+	return true;
+}
+
+void USimSession::CountElapsed()
+{
+	for (FSubjectState &State : Subjects)
+	{
+		if (State.Stack.Num() > 0 && State.Conversation.IsNone() && State.MovingTo.IsNone())
+		{
+			FActiveObjective &Current = State.Stack.Last();
+			Current.Elapsed += Current.bBegun && State.Location == Current.Location ? 1 : 0;
+		}
+	}
+}
+
+void USimSession::UpdateConversations()
+{
+	TArray<FOpenConversation> Closing;
+	for (int32 Index = 0; Index < Conversations.Num();)
+	{
+		FOpenConversation &Open = Conversations[Index];
+		--Open.SecondsLeft;
+		if (Open.bFinishedByPlayer || Open.SecondsLeft <= 0)
+		{
+			Closing.Add(Open);
+			Conversations.RemoveAt(Index);
+		}
+		else
+		{
+			++Index;
+		}
+	}
+	for (const FOpenConversation &Open : Closing)
+	{
+		CloseConversation(Open);
+	}
+}
+
+void USimSession::CloseConversation(const FOpenConversation &Open)
+{
+	const FSimConversation &Conversation = *FSimCase::Find(Case.Conversations, Open.Id);
+	const int32 Decider = FindSubject(Conversation.Decides);
+
+	const FSimOutcome *Outcome = FSimCase::Find(Conversation.Outcomes, Open.ChosenOutcome);
+	if (Outcome)
+	{
+		// The choice settles part of what was open about the subject, so they stay consistent for the rest of the run.
+		if (FSimTrait *Trait = Subjects[Decider].Traits.Find(Outcome->RequiredTrait))
+		{
+			Trait->Min = FMath::Max(Trait->Min, Outcome->AtLeast);
+			Trait->Max = FMath::Min(Trait->Max, Outcome->AtMost);
+			Trait->Value = FMath::Clamp(Trait->Value, Trait->Min, Trait->Max);
+		}
+	}
+	else
+	{
+		const FSimOutcome *Default = FSimCase::Find(Conversation.Outcomes, Conversation.DefaultOutcome);
+		Outcome = Default;
+		if (!OutcomeFits(*Default, Decider, false))
+		{
+			const FSimOutcome *Fitting = Conversation.Outcomes.FindByPredicate([&](const FSimOutcome &Other) { return OutcomeFits(Other, Decider, false); });
+			Outcome = Fitting ? Fitting : Default;
+		}
+	}
+
+	for (const FName Participant : Conversation.Participants)
+	{
+		Subjects[FindSubject(Participant)].Conversation = NAME_None;
+	}
+	for (FActiveObjective &Objective : Subjects[Open.Opener].Stack)
+	{
+		if (Case.Subjects[Open.Opener].Objectives[Objective.Index].OpensConversation == Open.Id)
+		{
+			Objective.bConversationClosed = true;
+		}
+	}
+	AddEvent(ESimEventType::ConversationClosed, Conversation.Decides, Conversation.Id, Outcome->Id);
+	ApplyEffects(Outcome->Effects, Conversation.Decides);
+}
+
+void USimSession::ApplyInjects()
+{
+	const TArray<FPendingInject> Pending = Injects;
+	Injects.Reset();
+	for (const FPendingInject &Inject : Pending)
+	{
+		const FSubjectState &State = Subjects[Inject.Subject];
+		if (!State.Conversation.IsNone())
+		{
+			Injects.Add(Inject);
+			continue;
+		}
+
+		const FSimSubject &Subject = Case.Subjects[Inject.Subject];
+		const FSimKeyword &Keyword = *FSimCase::Find(Case.Keywords, Inject.Keyword);
+		const int32 Current = State.Stack.Num() > 0 ? State.Stack.Last().Index : INDEX_NONE;
+		const int32 FirstEvent = Log.Num();
+		ESimEventType Result = ESimEventType::InjectIgnored;
+		FName Resisting;
+		for (const int32 Owner : {Current, static_cast<int32>(INDEX_NONE)})
+		{
+			for (int32 RuleIndex = 0; RuleIndex < Subject.Interruptions.Num() && !State.bRemoved && Result == ESimEventType::InjectIgnored; ++RuleIndex)
+			{
+				const FSimInterruption &Rule = Subject.Interruptions[RuleIndex];
+				if (Rule.Owner != Owner || Rule.Source != ESimInterruptionSource::Inject || !Keyword.Tags.Contains(Rule.KeywordTag))
+				{
+					continue;
+				}
+				const ERuleResult RuleResult = FireRule(Inject.Subject, RuleIndex);
+				if (RuleResult == ERuleResult::Fired)
+				{
+					Result = ESimEventType::InjectAccepted;
+				}
+				else if (RuleResult == ERuleResult::Resisted)
+				{
+					Result = ESimEventType::InjectResisted;
+					Resisting = Rule.GateTrait;
+				}
+			}
+		}
+		// The inject is the cause, so it goes before what it caused.
+		AddEvent(Result, Subject.Id, Inject.Keyword, Resisting);
+		const FSimEvent Event = Log.Pop(false);
+		Log.Insert(Event, FirstEvent);
+	}
+}
+
+void USimSession::MoveSubjects()
+{
+	for (int32 Index = 0; Index < Subjects.Num(); ++Index)
+	{
+		FSubjectState &State = Subjects[Index];
+		if (!State.MovingTo.IsNone() && --State.MoveSecondsLeft <= 0)
+		{
+			State.Location = State.MovingTo;
+			State.MovingTo = NAME_None;
+			AddEvent(ESimEventType::MoveEnded, Case.Subjects[Index].Id, State.Location);
+		}
+	}
+}
+
+void USimSession::EvaluateConditions()
+{
+	for (int32 Index = 0; Index < Subjects.Num(); ++Index)
+	{
+		const FSimSubject &Subject = Case.Subjects[Index];
+		FSubjectState &State = Subjects[Index];
+
+		for (int32 RuleIndex = 0; RuleIndex < State.Rules.Num(); ++RuleIndex)
+		{
+			const FSimInterruption &Rule = Subject.Interruptions[RuleIndex];
+			FRuleState &RuleState = State.Rules[RuleIndex];
+			RuleState.bTrue = Rule.Source == ESimInterruptionSource::Time ? Clock >= Rule.Time : EvaluateForSubject(Rule.Condition, Index);
+			RuleState.bHandled = RuleState.bHandled && RuleState.bTrue;
+		}
+
+		State.bResolves = false;
+		if (State.bRemoved || !State.Conversation.IsNone() || State.Stack.Num() == 0 || !State.Stack.Last().bBegun)
+		{
+			continue;
+		}
+		const FActiveObjective &Current = State.Stack.Last();
+		const FSimObjective &Objective = Subject.Objectives[Current.Index];
+		if (State.MovingTo.IsNone() && State.Location == Current.Location)
+		{
+			State.bResolves = Current.bConversationClosed
+				|| (Objective.Duration != INDEX_NONE && Current.Elapsed >= Objective.Duration)
+				|| EvaluateForSubject(Objective.CompletionCondition, Index);
+		}
+		if (Objective.Before != INDEX_NONE && Clock >= Objective.Before)
+		{
+			State.bResolves = true;
+		}
+	}
+}
+
+void USimSession::FireInterruptions()
+{
+	for (int32 Index = 0; Index < Subjects.Num(); ++Index)
+	{
+		FSubjectState &State = Subjects[Index];
+		if (State.bRemoved || !State.Conversation.IsNone())
+		{
+			continue;
+		}
+		const int32 Current = State.Stack.Num() > 0 ? State.Stack.Last().Index : INDEX_NONE;
+		bool bFired = false;
+		for (const int32 Owner : {Current, static_cast<int32>(INDEX_NONE)})
+		{
+			for (int32 RuleIndex = 0; RuleIndex < State.Rules.Num() && !bFired; ++RuleIndex)
+			{
+				FRuleState &RuleState = State.Rules[RuleIndex];
+				if (Case.Subjects[Index].Interruptions[RuleIndex].Owner == Owner && RuleState.bTrue && !RuleState.bHandled)
+				{
+					RuleState.bHandled = true;
+					bFired = FireRule(Index, RuleIndex) == ERuleResult::Fired;
+				}
+			}
+		}
+	}
+}
+
+USimSession::ERuleResult USimSession::FireRule(int32 SubjectIndex, int32 RuleIndex)
+{
+	const FSimSubject &Subject = Case.Subjects[SubjectIndex];
+	const FSimInterruption &Rule = Subject.Interruptions[RuleIndex];
+	FSubjectState &State = Subjects[SubjectIndex];
+
+	if (State.Stack.ContainsByPredicate([&](const FActiveObjective &Objective) { return Objective.Index == Rule.Target; }))
+	{
+		return ERuleResult::NotApplicable;
+	}
+	const FSimTrait *Gate = State.Traits.Find(Rule.GateTrait);
+	if (Gate && Gate->Value > Rule.ResistAbove)
+	{
+		ApplyEffects(Rule.OnReject, Subject.Id);
+		return ERuleResult::Resisted;
+	}
+
+	const FName Interrupted = State.Stack.Num() > 0 ? Subject.Objectives[State.Stack.Last().Index].Id : NAME_None;
+	if (Rule.bCrisis)
+	{
+		State.Stack.Reset();
+		State.bPlanAbandoned = true;
+	}
+	State.Stack.AddDefaulted_GetRef().Index = Rule.Target;
+	State.bResolves = false;
+	AddEvent(ESimEventType::ObjectiveInterrupted, Subject.Id, Subject.Objectives[Rule.Target].Id, Interrupted);
+	return ERuleResult::Fired;
+}
+
+void USimSession::ResolveObjectives()
+{
+	for (int32 Index = 0; Index < Subjects.Num(); ++Index)
+	{
+		FSubjectState &State = Subjects[Index];
+		// An earlier subject's effects may have removed this one.
+		if (!State.bResolves || State.bRemoved)
+		{
+			continue;
+		}
+		const FSimSubject &Subject = Case.Subjects[Index];
+		const FSimObjective &Objective = Subject.Objectives[State.Stack.Pop().Index];
+		AddEvent(ESimEventType::ObjectiveResolved, Subject.Id, Objective.Id);
+		ApplyEffects(Objective.OnResolve, Subject.Id);
+		if (!State.bRemoved && State.Stack.Num() > 0 && State.Stack.Last().bBegun)
+		{
+			AddEvent(ESimEventType::ObjectiveResumed, Subject.Id, Subject.Objectives[State.Stack.Last().Index].Id);
+		}
+	}
+}
+
+void USimSession::StartObjectives()
+{
+	for (int32 Index = 0; Index < Subjects.Num(); ++Index)
+	{
+		const FSimSubject &Subject = Case.Subjects[Index];
+		FSubjectState &State = Subjects[Index];
+		if (State.bRemoved || !State.Conversation.IsNone())
+		{
+			continue;
+		}
+		while (State.Stack.Num() == 0 && !State.bPlanAbandoned && State.NextObjective < Subject.Objectives.Num())
+		{
+			if (!Subject.Objectives[State.NextObjective].bInterruptionOnly)
+			{
+				State.Stack.AddDefaulted_GetRef().Index = State.NextObjective;
+			}
+			++State.NextObjective;
+		}
+		if (State.Stack.Num() == 0)
+		{
+			continue;
+		}
+
+		FActiveObjective &Current = State.Stack.Last();
+		const FSimObjective &Objective = Subject.Objectives[Current.Index];
+		if (!Current.bBegun)
+		{
+			if (Clock < Objective.After)
+			{
+				continue;
+			}
+			Current.bBegun = true;
+			Current.Location = !Objective.Location.IsNone() ? Objective.Location : Subject.MainObjective.Location;
+			if (Current.Location.IsNone())
+			{
+				Current.Location = State.MovingTo.IsNone() ? State.Location : State.MovingTo;
+			}
+			AddEvent(ESimEventType::ObjectiveStarted, Subject.Id, Objective.Id);
+			ApplyEffects(Objective.OnStart, Subject.Id);
+		}
+
+		// One link at a time, so an interrupted walk turns around at the next place instead of halfway along a link.
+		if (!State.bRemoved && State.MovingTo.IsNone() && State.Location != Current.Location)
+		{
+			FSimLink Link;
+			if (Case.FindNextLink(State.Location, Current.Location, Link))
+			{
+				State.MovingTo = Link.To;
+				State.MoveSecondsLeft = Link.Seconds;
+				AddEvent(ESimEventType::MoveStarted, Subject.Id, Link.To, State.Location).Seconds = Link.Seconds;
+			}
+			else
+			{
+				UE_LOG(LogKishiSimulation, Warning, TEXT("%s has no route from %s to %s and is placed there"), *Subject.Id.ToString(), *State.Location.ToString(), *Current.Location.ToString());
+				State.Location = Current.Location;
+				AddEvent(ESimEventType::Placed, Subject.Id, State.Location);
+			}
+		}
+	}
+}
+
+void USimSession::OpenConversations()
+{
+	// After everyone has set off, so someone just passing through doesn't count as there.
+	for (int32 Index = 0; Index < Subjects.Num(); ++Index)
+	{
+		const FSubjectState &State = Subjects[Index];
+		if (State.bRemoved || !State.Conversation.IsNone() || State.Stack.Num() == 0 || !State.MovingTo.IsNone())
+		{
+			continue;
+		}
+		const FActiveObjective &Current = State.Stack.Last();
+		const FName ConversationId = Case.Subjects[Index].Objectives[Current.Index].OpensConversation;
+		if (ConversationId.IsNone() || !Current.bBegun || Current.bConversationClosed || State.Location != Current.Location || GetOpenConversations().Contains(ConversationId))
+		{
+			continue;
+		}
+		const FSimConversation &Conversation = *FSimCase::Find(Case.Conversations, ConversationId);
+		const bool bSomeoneMissing = Conversation.Participants.ContainsByPredicate([&](FName Participant) {
+			const FSubjectState &Other = Subjects[FindSubject(Participant)];
+			return Other.bRemoved || !Other.Conversation.IsNone() || !Other.MovingTo.IsNone() || !Case.IsInside(Other.Location, Conversation.Location);
+		});
+		if (bSomeoneMissing)
+		{
+			continue;
+		}
+		for (const FName Participant : Conversation.Participants)
+		{
+			Subjects[FindSubject(Participant)].Conversation = ConversationId;
+		}
+		FOpenConversation &Open = Conversations.AddDefaulted_GetRef();
+		Open.Id = ConversationId;
+		Open.Opener = Index;
+		Open.SecondsLeft = Conversation.OpenSeconds;
+		AddEvent(ESimEventType::ConversationOpened, Conversation.Decides, ConversationId).Seconds = Conversation.OpenSeconds;
+	}
+}
+
+void USimSession::UpdateObjectStates()
+{
+	for (int32 Index = 0; Index < Objects.Num(); ++Index)
+	{
+		FObjectState &State = Objects[Index];
+		const auto Lookup = [&](const FSimComparison &Comparison, TArray<FString> &OutValues) {
+			if (Comparison.Operand == ESimOperand::Environment)
+			{
+				OutValues.Add(Environment.FindRef(Comparison.Attribute));
+				return true;
+			}
+			if (State.HolderSubject.IsNone())
+			{
+				return false;
+			}
+			if (Comparison.Operand == ESimOperand::HolderId)
+			{
+				OutValues.Add(State.HolderSubject.ToString());
+			}
+			else if (const FSimSubject *Holder = FSimCase::Find(Case.Subjects, State.HolderSubject))
+			{
+				for (const FName Tag : Holder->Tags)
+				{
+					OutValues.Add(Tag.ToString());
+				}
+			}
+			return true;
+		};
+		const FSimObjectStateRule *Rule = Case.Objects[Index].States.FindByPredicate([&](const FSimObjectStateRule &Candidate) { return Candidate.When.Evaluate(Lookup); });
+		const FName NewState = Rule ? Rule->Id : NAME_None;
+		if (NewState != State.State)
+		{
+			State.State = NewState;
+			AddEvent(ESimEventType::ObjectStateChanged, NAME_None, Case.Objects[Index].Id, NewState);
+		}
+	}
+}
+
+void USimSession::CheckEndings()
+{
+	const auto Lookup = [this](const FSimComparison &Comparison, TArray<FString> &OutValues) {
+		OutValues.Add(Environment.FindRef(Comparison.Attribute));
+		return true;
+	};
+	for (const FSimEnding &Candidate : Case.Endings)
+	{
+		if (Candidate.When.IsSet() ? Candidate.When.Evaluate(Lookup) : Clock >= Case.EndTime)
+		{
+			Ending = Candidate.Id;
+			AddEvent(ESimEventType::CaseEnded, NAME_None, Ending);
+			return;
+		}
+	}
+}
+
+void USimSession::ApplyEffects(const FSimEffects &Effects, FName Source)
+{
+	for (const auto &Pair : Effects.Environment)
+	{
+		FString &Value = Environment.FindOrAdd(Pair.Key);
+		if (Value != Pair.Value)
+		{
+			Value = Pair.Value;
+			AddEvent(ESimEventType::EnvironmentChanged, NAME_None, Pair.Key).Value = Value;
+		}
+	}
+	for (const FSimPossessionEffect &Effect : Effects.Possessions)
+	{
+		const int32 Index = Case.Objects.IndexOfByPredicate([&](const FSimObject &Object) { return Object.Id == Effect.Object; });
+		if (Index != INDEX_NONE && (Objects[Index].HolderSubject != Effect.Subject || Objects[Index].HolderLocation != Effect.Location))
+		{
+			Objects[Index].HolderSubject = Effect.Subject;
+			Objects[Index].HolderLocation = Effect.Location;
+			AddEvent(ESimEventType::PossessionChanged, Effect.Subject, Effect.Object, Effect.Location);
+		}
+	}
+	for (const FSimLocationEffect &Effect : Effects.Locations)
+	{
+		const int32 Index = FindSubject(Effect.Subject);
+		if (Index != INDEX_NONE)
+		{
+			FSubjectState &State = Subjects[Index];
+			State.Location = Effect.Location;
+			State.MovingTo = NAME_None;
+			State.bRemoved = Effect.Location.IsNone();
+			AddEvent(ESimEventType::Placed, Effect.Subject, Effect.Location);
+		}
+	}
+	for (const FSimBeliefEffect &Effect : Effects.Beliefs)
+	{
+		const int32 Index = FindSubject(Effect.Subject);
+		if (Index == INDEX_NONE)
+		{
+			continue;
+		}
+		TMap<FName, FString> &Beliefs = Subjects[Index].Beliefs.FindOrAdd(Effect.Entity);
+		for (const auto &Pair : Effect.Attributes)
+		{
+			const FString *Old = Beliefs.Find(Pair.Key);
+			if (!Old || *Old != Pair.Value)
+			{
+				Beliefs.Add(Pair.Key, Pair.Value);
+				AddEvent(ESimEventType::BeliefChanged, Effect.Subject, Pair.Key, Effect.Entity).Value = Pair.Value;
+			}
+		}
+	}
+	for (const FName Flag : Effects.Flags)
+	{
+		if (!Flags.Contains(Flag))
+		{
+			Flags.Add(Flag);
+			AddEvent(ESimEventType::FlagRaised, Source, Flag);
+		}
+	}
+}
+
+bool USimSession::EvaluateForSubject(const FSimFormula &Formula, int32 SubjectIndex) const
+{
+	return Formula.Evaluate([&](const FSimComparison &Comparison, TArray<FString> &OutValues) {
+		if (Comparison.Operand == ESimOperand::Environment)
+		{
+			OutValues.Add(Environment.FindRef(Comparison.Attribute));
+			return true;
+		}
+		const TMap<FName, FString> *Beliefs = Subjects[SubjectIndex].Beliefs.Find(Comparison.Entity);
+		const FString *Value = Beliefs ? Beliefs->Find(Comparison.Attribute) : nullptr;
+		if (Value)
+		{
+			OutValues.Add(*Value);
+		}
+		return Value != nullptr;
+	});
+}
+
+bool USimSession::OutcomeFits(const FSimOutcome &Outcome, int32 SubjectIndex, bool bAnywhereInRange) const
+{
+	if (Outcome.When.IsSet() && !EvaluateForSubject(Outcome.When, SubjectIndex))
+	{
+		return false;
+	}
+	const FSimTrait *Trait = Subjects[SubjectIndex].Traits.Find(Outcome.RequiredTrait);
+	if (!Trait)
+	{
+		return true;
+	}
+	const float Low = bAnywhereInRange ? Trait->Min : Trait->Value;
+	const float High = bAnywhereInRange ? Trait->Max : Trait->Value;
+	return High >= Outcome.AtLeast && Low <= Outcome.AtMost;
+}
+
+bool USimSession::Inject(FName Subject, FName Keyword)
+{
+	const int32 Index = FindSubject(Subject);
+	if (!bStarted || !Ending.IsNone() || Index == INDEX_NONE || !FSimCase::Find(Case.Keywords, Keyword))
+	{
+		return false;
+	}
+	FPendingInject &Pending = Injects.AddDefaulted_GetRef();
+	Pending.Subject = Index;
+	Pending.Keyword = Keyword;
+	return true;
+}
+
+bool USimSession::FocusConversation(FName Conversation)
+{
+	const FOpenConversation *Open = Conversations.FindByPredicate([Conversation](const FOpenConversation &Candidate) { return Candidate.Id == Conversation; });
+	if (!CanStep() || !Open || Open->bFinishedByPlayer)
+	{
+		return false;
+	}
+	Focused = Conversation;
+	return true;
+}
+
+bool USimSession::FinishConversation(FName Outcome)
+{
+	FOpenConversation *Open = Conversations.FindByPredicate([this](const FOpenConversation &Candidate) { return Candidate.Id == Focused; });
+	if (!Open || (!Outcome.IsNone() && !GetAvailableOutcomes(Focused).Contains(Outcome)))
+	{
+		return false;
+	}
+	Open->bFinishedByPlayer = true;
+	Open->ChosenOutcome = Outcome;
+	Focused = NAME_None;
+	return true;
+}
+
+TArray<FName> USimSession::GetAvailableOutcomes(FName Conversation) const
+{
+	TArray<FName> Result;
+	if (GetOpenConversations().Contains(Conversation))
+	{
+		const FSimConversation &Definition = *FSimCase::Find(Case.Conversations, Conversation);
+		for (const FSimOutcome &Outcome : Definition.Outcomes)
+		{
+			if (OutcomeFits(Outcome, FindSubject(Definition.Decides), true))
+			{
+				Result.Add(Outcome.Id);
+			}
+		}
+	}
+	return Result;
+}
+
+TArray<FName> USimSession::GetOpenConversations() const
+{
+	TArray<FName> Result;
+	for (const FOpenConversation &Open : Conversations)
+	{
+		Result.Add(Open.Id);
+	}
+	return Result;
+}
+
+FName USimSession::GetSubjectLocation(FName Subject) const
+{
+	const int32 Index = FindSubject(Subject);
+	return Index == INDEX_NONE ? NAME_None : Subjects[Index].Location;
+}
+
+TArray<FName> USimSession::GetObjectiveStack(FName Subject) const
+{
+	TArray<FName> Result;
+	const int32 Index = FindSubject(Subject);
+	if (Index != INDEX_NONE && !Subjects[Index].bRemoved)
+	{
+		for (const FActiveObjective &Objective : Subjects[Index].Stack)
+		{
+			Result.Add(Case.Subjects[Index].Objectives[Objective.Index].Id);
+		}
+	}
+	return Result;
+}
+
+bool USimSession::GetTrait(FName Subject, FName Trait, FSimTrait &OutTrait) const
+{
+	const int32 Index = FindSubject(Subject);
+	const FSimTrait *Found = Index == INDEX_NONE ? nullptr : Subjects[Index].Traits.Find(Trait);
+	OutTrait = Found ? *Found : FSimTrait();
+	return Found != nullptr;
+}
+
+bool USimSession::GetBelief(FName Subject, FName Entity, FName Attribute, FString &OutValue) const
+{
+	const int32 Index = FindSubject(Subject);
+	const TMap<FName, FString> *Beliefs = Index == INDEX_NONE ? nullptr : Subjects[Index].Beliefs.Find(Entity);
+	const FString *Found = Beliefs ? Beliefs->Find(Attribute) : nullptr;
+	OutValue = Found ? *Found : FString();
+	return Found != nullptr;
+}
+
+FName USimSession::GetObjectState(FName Object) const
+{
+	const int32 Index = Case.Objects.IndexOfByPredicate([Object](const FSimObject &Candidate) { return Candidate.Id == Object; });
+	return Index == INDEX_NONE ? NAME_None : Objects[Index].State;
+}
+
+FName USimSession::GetObjectHolder(FName Object) const
+{
+	const int32 Index = Case.Objects.IndexOfByPredicate([Object](const FSimObject &Candidate) { return Candidate.Id == Object; });
+	if (Index == INDEX_NONE)
+	{
+		return NAME_None;
+	}
+	return Objects[Index].HolderSubject.IsNone() ? Objects[Index].HolderLocation : Objects[Index].HolderSubject;
+}
+
+int32 USimSession::FindSubject(FName Subject) const
+{
+	return Case.Subjects.IndexOfByPredicate([Subject](const FSimSubject &Candidate) { return Candidate.Id == Subject; });
+}
+
+FSimEvent &USimSession::AddEvent(ESimEventType Type, FName Subject, FName Id, FName From)
+{
+	FSimEvent &Event = Log.AddDefaulted_GetRef();
+	Event.Time = Clock;
+	Event.Type = Type;
+	Event.Subject = Subject;
+	Event.Id = Id;
+	Event.From = From;
+	return Event;
+}
+
+void USimSession::BroadcastFrom(int32 FirstEvent)
+{
+	// A copy, because a listener may start a new run, which clears the log.
+	const TArray<FSimEvent> NewEvents(Log.GetData() + FirstEvent, Log.Num() - FirstEvent);
+	const int32 ThisRun = Run;
+	for (const FSimEvent &Event : NewEvents)
+	{
+		OnEvent.Broadcast(Event);
+		if (Run != ThisRun)
+		{
+			return;
+		}
+	}
+}

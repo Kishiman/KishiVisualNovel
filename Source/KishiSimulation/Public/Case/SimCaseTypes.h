@@ -1,0 +1,403 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Formula/SimFormula.h"
+
+#include "SimCaseTypes.generated.h"
+
+// The case data as the simulation reads it. The format of the JSON files is documented in the project's Docs/SIMULATION_SCHEMA.md.
+// Times are in simulated seconds; INDEX_NONE means the field is not set.
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimLink
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName To;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	int32 Seconds = 0;
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimLocation
+{
+	GENERATED_BODY()
+
+	/** Also the name of the anchor in the map. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Parent;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Groundedness;
+	/** Both directions: the loader adds the way back. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimLink> Links;
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimPossessionEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Object;
+	/** The new holder: either a subject or a location. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Subject;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Location;
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimLocationEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Subject;
+	/** None removes the subject from the map. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Location;
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimBeliefEffect
+{
+	GENERATED_BODY()
+
+	/** Who believes it. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Subject;
+	/** What the belief is about. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Entity;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TMap<FName, FString> Attributes;
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimEffects
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TMap<FName, FString> Environment;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimPossessionEffect> Possessions;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimLocationEffect> Locations;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimBeliefEffect> Beliefs;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FName> Flags;
+};
+
+/** A trait's best guess and the range the evidence leaves open. Min equals Max for a known trait. */
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimTrait
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	float Value = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	float Min = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	float Max = 0.f;
+};
+
+UENUM(BlueprintType)
+enum class ESimInterruptionSource : uint8
+{
+	Inject,
+	Environment,
+	Time
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimInterruption
+{
+	GENERATED_BODY()
+
+	/** The objective the rule is written on. INDEX_NONE: the main objective, so it always applies. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	int32 Owner = INDEX_NONE;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	ESimInterruptionSource Source = ESimInterruptionSource::Environment;
+	/** Inject: the keyword tag that triggers it. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName KeywordTag;
+	/** Environment: fires when this becomes true. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FSimFormula Condition;
+	/** Time: fires from this time on. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	int32 Time = INDEX_NONE;
+	/** Resisted when this trait is above ResistAbove. None: never resisted. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName GateTrait;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	float ResistAbove = 0.f;
+	/** Index of the objective it starts. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	int32 Target = INDEX_NONE;
+	/** True abandons the plan; false returns to the interrupted objective. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	bool bCrisis = false;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FSimEffects OnReject;
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimObjective
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Location;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	int32 After = INDEX_NONE;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	int32 Before = INDEX_NONE;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	int32 Duration = INDEX_NONE;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FSimFormula CompletionCondition;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName OpensConversation;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	bool bTerminal = false;
+	/** Started by an interruption, so the normal order skips it. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	bool bInterruptionOnly = false;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FSimEffects OnStart;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FSimEffects OnResolve;
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimSubject
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName StartLocation;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Groundedness;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FName> Tags;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TMap<FName, FSimTrait> Traits;
+
+	/** The main objective. Only its Id, Label and Location are used. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FSimObjective MainObjective;
+	/** In order. Empty for a smartObject subject, which stays where it starts. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimObjective> Objectives;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimInterruption> Interruptions;
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimObjectStateRule
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FSimFormula When;
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimObject
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName HolderSubject;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName HolderLocation;
+	/** The first state whose formula is true is the current one. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimObjectStateRule> States;
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimOutcome
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FSimFormula When;
+	/** None: fits any profile. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName RequiredTrait;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	float AtLeast = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	float AtMost = 1.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FSimEffects Effects;
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimConversation
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FName> Participants;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Location;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Decides;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	int32 OpenSeconds = 0;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FName> Keywords;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName DefaultOutcome;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimOutcome> Outcomes;
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimKeyword
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FName> Tags;
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimProfileTrait
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Low;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString High;
+};
+
+/** What one flag says about one of the suspect's traits. */
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimEvidence
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Flag;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Trait;
+	/** False: the real axis. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	bool bImaginary = false;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	float Weight = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Note;
+};
+
+UENUM(BlueprintType)
+enum class ESimEndingType : uint8
+{
+	Historical,
+	Imaginary,
+	DeadEnd
+};
+
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimEnding
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	ESimEndingType Type = ESimEndingType::DeadEnd;
+	/** Unset for the ending that applies when time runs out. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FSimFormula When;
+};
+
+/** Everything a run needs, validated. Subjects, objects, locations and conversations are sorted by Id. */
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimCase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Suspect;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	int32 EndTime = 0;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TMap<FName, FString> Environment;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimEnding> Endings;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimSubject> Subjects;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimObject> Objects;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimLocation> Locations;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimConversation> Conversations;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimKeyword> Keywords;
+	/** How much of a trait's imaginary score shifts the suspect's starting value in the next run. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	float CarryOver = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimProfileTrait> ProfileTraits;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimEvidence> Evidence;
+
+	/** Finds an item by Id in one of the arrays above, or null. */
+	template <typename T>
+	static const T *Find(const TArray<T> &Items, FName ItemId)
+	{
+		return Items.FindByPredicate([ItemId](const T &Item) { return Item.Id == ItemId; });
+	}
+
+	/** The first link on the quickest route. Returns false if there is no route, or From is already To. */
+	bool FindNextLink(FName From, FName To, FSimLink &OutLink) const;
+	/** Whether Location is Area or somewhere inside it. */
+	bool IsInside(FName Location, FName Area) const;
+};

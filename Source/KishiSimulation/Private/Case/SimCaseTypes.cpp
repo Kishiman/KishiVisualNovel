@@ -1,0 +1,68 @@
+#include "Case/SimCaseTypes.h"
+
+bool FSimCase::FindNextLink(FName From, FName To, FSimLink &OutLink) const
+{
+	const auto IndexOf = [this](FName LocationId) {
+		return Locations.IndexOfByPredicate([LocationId](const FSimLocation &Location) { return Location.Id == LocationId; });
+	};
+	const int32 Start = IndexOf(From);
+	const int32 Goal = IndexOf(To);
+	if (Start == INDEX_NONE || Goal == INDEX_NONE || Start == Goal)
+	{
+		return false;
+	}
+
+	// Dijkstra. Ties go to the lower index, so the route never depends on file order.
+	TArray<int32> Cost;
+	TArray<FSimLink> First;
+	TArray<bool> Done;
+	Cost.Init(MAX_int32, Locations.Num());
+	First.SetNum(Locations.Num());
+	Done.Init(false, Locations.Num());
+	Cost[Start] = 0;
+	while (true)
+	{
+		int32 Current = INDEX_NONE;
+		for (int32 Index = 0; Index < Locations.Num(); ++Index)
+		{
+			if (!Done[Index] && Cost[Index] < MAX_int32 && (Current == INDEX_NONE || Cost[Index] < Cost[Current]))
+			{
+				Current = Index;
+			}
+		}
+		if (Current == INDEX_NONE)
+		{
+			return false;
+		}
+		if (Current == Goal)
+		{
+			OutLink = First[Goal];
+			return true;
+		}
+		Done[Current] = true;
+		for (const FSimLink &Link : Locations[Current].Links)
+		{
+			const int32 Next = IndexOf(Link.To);
+			if (Next != INDEX_NONE && Cost[Current] + Link.Seconds < Cost[Next])
+			{
+				Cost[Next] = Cost[Current] + Link.Seconds;
+				First[Next] = Current == Start ? Link : First[Current];
+			}
+		}
+	}
+}
+
+bool FSimCase::IsInside(FName Location, FName Area) const
+{
+	// The loader rejects parent loops; the limit only guards hand-made data.
+	for (int32 Depth = 0; !Location.IsNone() && Depth <= Locations.Num(); ++Depth)
+	{
+		if (Location == Area)
+		{
+			return true;
+		}
+		const FSimLocation *Found = Find(Locations, Location);
+		Location = Found ? Found->Parent : NAME_None;
+	}
+	return false;
+}

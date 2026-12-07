@@ -1,0 +1,245 @@
+#include "Case/SimCaseLoader.h"
+#include "HAL/FileManager.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Session/SimSession.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace
+{
+	constexpr auto SimTestFlags = EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::EngineFilter;
+
+	/**
+	 * A tiny case. The visitor waits in the yard, then asks the guard in the hall to open the gate.
+	 * Backticks stand for double quotes.
+	 */
+	TMap<FString, FString> MakeCaseFiles()
+	{
+		TMap<FString, FString> Files;
+		Files.Add(TEXT("Case.json"), TEXT("{`id`:`test`,`suspect`:`visitor`,`endTime`:`00:01:30`,`subjects`:[`visitor`,`guard`],`objects`:[`key`],")
+			TEXT("`globalSignals`:{`environment`:{`alarm`:`off`,`gate`:`shut`}},")
+			TEXT("`endings`:[{`id`:`opened`,`type`:`historical`,`when`:`environment['gate'] == 'open'`},{`id`:`late`,`type`:`deadEnd`,`when`:`timeout`}]}"));
+		Files.Add(TEXT("Keywords.json"), TEXT("{`keywords`:[{`id`:`noise`,`label`:`a noise`,`tags`:[`noise`]},{`id`:`fire`,`label`:`fire`,`tags`:[`fire`]}]}"));
+		Files.Add(TEXT("Profiling.json"), TEXT("{`traits`:[{`id`:`bold`,`low`:`shy`,`high`:`bold`}],`flags`:[{`flag`:`asked`,`trait`:`bold`,`axis`:`real`,`weight`:0.1},{`flag`:`begged`,`trait`:`bold`,`axis`:`imaginary`,`weight`:-0.1}]}"));
+		Files.Add(TEXT("Locations/hall.json"), TEXT("{`id`:`hall`,`links`:[{`to`:`door`,`seconds`:3}]}"));
+		Files.Add(TEXT("Locations/door.json"), TEXT("{`id`:`door`}"));
+		Files.Add(TEXT("Locations/yard.json"), TEXT("{`id`:`yard`,`links`:[{`to`:`door`,`seconds`:4}]}"));
+		Files.Add(TEXT("Objects/key.json"), TEXT("{`id`:`key`,`possession`:{`subjectId`:`guard`},`states`:[{`id`:`safe`,`when`:`possessedBy?.tag == 'staff'`},{`id`:`taken`,`when`:`possessedBy?.id == 'visitor'`}]}"));
+		Files.Add(TEXT("Subjects/guard.json"), TEXT("{`id`:`guard`,`aiModel`:`routine`,`startLocation`:`hall`,`profile`:{`traits`:{`calm`:0.5},`tags`:[`staff`]},`objectiveTree`:{`id`:`guard_hall`,`subObjectives`:[")
+			TEXT("{`id`:`watch`,`location`:`hall`,`completionCondition`:`subject.visitor.request == 'made'`,`interruptedBy`:[")
+			TEXT("{`source`:`inject`,`event`:`keyword:noise`,`becomesObjective`:`check_noise`,`severity`:`queued`},")
+			TEXT("{`source`:`inject`,`event`:`keyword:fire`,`profileGate`:{`trait`:`calm`,`resistAbove`:0.4},`becomesObjective`:`check_noise`,`severity`:`crisis`}]},")
+			TEXT("{`id`:`check_noise`,`location`:`door`,`schedule`:{`durationAfterActivation`:`00:00:05`}},")
+			TEXT("{`id`:`open_gate`,`location`:`door`,`schedule`:{`durationAfterActivation`:`00:00:02`},`onResolve`:{`setEnvironment`:{`gate`:`open`}}}]}}"));
+		Files.Add(TEXT("Subjects/visitor.json"), TEXT("{`id`:`visitor`,`aiModel`:`routine`,`startLocation`:`yard`,`profile`:{`traits`:{`bold`:{`value`:0.6,`min`:0.2,`max`:0.8}}},`objectiveTree`:{`id`:`get_in`,`subObjectives`:[")
+			TEXT("{`id`:`wait`,`schedule`:{`before`:`00:00:30`}},")
+			TEXT("{`id`:`ask`,`location`:`hall`,`opensConversation`:`at_the_gate`,`onResolve`:{`setPossession`:[{`objectId`:`key`,`subjectId`:`visitor`}],`updatesBelief`:[{`subjectId`:`guard`,`entityId`:`visitor`,`attributes`:{`request`:`made`}}]}}]}}"));
+		Files.Add(TEXT("Conversations/at_the_gate.json"), TEXT("{`id`:`at_the_gate`,`participants`:[`visitor`,`guard`],`location`:`hall`,`decides`:`visitor`,`openSeconds`:10,`defaultOutcome`:`ask`,`outcomes`:[")
+			TEXT("{`id`:`ask`,`label`:`Ask`,`requires`:{`trait`:`bold`,`atLeast`:0.5},`effects`:{`flags`:[`asked`]}},")
+			TEXT("{`id`:`beg`,`label`:`Beg`,`requires`:{`trait`:`bold`,`atMost`:0.4},`effects`:{`flags`:[`begged`]}}]}"));
+		return Files;
+	}
+
+	bool LoadFiles(const TMap<FString, FString> &Files, FSimCase &OutCase, TArray<FString> &OutErrors)
+	{
+		const FString Folder = FPaths::AutomationTransientDir() / TEXT("KishiSimulation");
+		IFileManager::Get().DeleteDirectory(*Folder, false, true);
+		for (const auto &File : Files)
+		{
+			FFileHelper::SaveStringToFile(File.Value.Replace(TEXT("`"), TEXT("\"")), *(Folder / File.Key));
+		}
+		const bool bLoaded = FSimCaseLoader::LoadFolder(Folder, OutCase, OutErrors);
+		IFileManager::Get().DeleteDirectory(*Folder, false, true);
+		return bLoaded;
+	}
+
+	bool HasEvent(const USimSession &Session, ESimEventType Type, FName Subject, FName Id)
+	{
+		return Session.GetLog().ContainsByPredicate([&](const FSimEvent &Event) { return Event.Type == Type && Event.Subject == Subject && Event.Id == Id; });
+	}
+
+	void StepTo(USimSession &Session, int32 Time)
+	{
+		while (Session.GetClock() < Time && Session.Step())
+		{
+		}
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSimFormulaTest, "KishiSimulation.Formula", SimTestFlags)
+bool FSimFormulaTest::RunTest(const FString &)
+{
+	// a is '1', b is '2', everything else is unknown.
+	const auto Evaluate = [this](const TCHAR *Text) {
+		FSimFormula Formula;
+		FString Error;
+		TestTrue(Text, FSimFormula::Parse(Text, Formula, Error));
+		return Formula.Evaluate([](const FSimComparison &Comparison, TArray<FString> &OutValues) {
+			if (Comparison.Attribute == TEXT("a") || Comparison.Attribute == TEXT("b"))
+			{
+				OutValues.Add(Comparison.Attribute == TEXT("a") ? TEXT("1") : TEXT("2"));
+				return true;
+			}
+			return false;
+		});
+	};
+	TestTrue(TEXT("equal"), Evaluate(TEXT("environment['a'] == '1'")));
+	TestTrue(TEXT("not equal"), Evaluate(TEXT("environment['a'] != '2'")));
+	TestTrue(TEXT("&& binds tighter, right"), Evaluate(TEXT("environment['a'] == '1' || environment['b'] == '2' && environment['a'] == '2'")));
+	TestTrue(TEXT("&& binds tighter, left"), Evaluate(TEXT("environment['a'] == '2' && environment['b'] == '9' || environment['b'] == '2'")));
+	TestFalse(TEXT("both needed"), Evaluate(TEXT("environment['a'] == '1' && environment['b'] == '1'")));
+	TestFalse(TEXT("unknown =="), Evaluate(TEXT("object.x.c == '1'")));
+	TestFalse(TEXT("unknown !="), Evaluate(TEXT("object.x.c != '1'")));
+	TestFalse(TEXT("operators inside quotes are text"), Evaluate(TEXT("environment['a'] == '1 || 2'")));
+
+	for (const TCHAR *Invalid : {TEXT(""), TEXT("environment['a']"), TEXT("environment['a'] = '1'"), TEXT("environment['a'] == 1"), TEXT("environment['a'] == '1"), TEXT("environment['a'] == '1' &&"), TEXT("(environment['a'] == '1')"), TEXT("location.x.y == '1'"), TEXT("possessedBy?.name == 'x'"), TEXT("object.x == '1'")})
+	{
+		FSimFormula Formula;
+		FString Error;
+		TestFalse(FString::Printf(TEXT("rejects: %s"), Invalid), FSimFormula::Parse(Invalid, Formula, Error));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSimValidationTest, "KishiSimulation.Validation", SimTestFlags)
+bool FSimValidationTest::RunTest(const FString &)
+{
+	const TMap<FString, FString> Valid = MakeCaseFiles();
+	FSimCase Case;
+	TArray<FString> Errors;
+	TestTrue(TEXT("the unchanged case loads"), LoadFiles(Valid, Case, Errors));
+	for (const FString &Error : Errors)
+	{
+		AddError(Error);
+	}
+
+	/** Changes one thing in one file, and expects an error that names the file and contains Expected. */
+	const auto ExpectError = [&](const TCHAR *File, const TCHAR *Old, const TCHAR *New, const TCHAR *Expected) {
+		TMap<FString, FString> Files = Valid;
+		FString &Text = Files[File];
+		const FString Before = Text;
+		Text = Text.Replace(Old, New, ESearchCase::CaseSensitive);
+		TestNotEqual(FString::Printf(TEXT("the test changes %s"), File), Text, Before);
+		TArray<FString> Found;
+		TestFalse(FString::Printf(TEXT("fails: %s"), Expected), LoadFiles(Files, Case, Found));
+		const bool bReported = Found.ContainsByPredicate([&](const FString &Error) { return Error.StartsWith(File) && Error.Contains(Expected); });
+		TestTrue(FString::Printf(TEXT("reports \"%s\" among: %s"), Expected, *FString::Join(Found, TEXT(" / "))), bReported);
+	};
+	ExpectError(TEXT("Case.json"), TEXT("`suspect`"), TEXT("suspect"), TEXT("invalid JSON"));
+	ExpectError(TEXT("Case.json"), TEXT("[`key`]"), TEXT("[`kye`]"), TEXT("there is no object \"kye\""));
+	ExpectError(TEXT("Case.json"), TEXT("`timeout`"), TEXT("`environment['gate'] == 'shut'`"), TEXT("exactly one ending"));
+	ExpectError(TEXT("Case.json"), TEXT("environment['gate']"), TEXT("environment['gaet']"), TEXT("no \"gaet\""));
+	ExpectError(TEXT("Locations/yard.json"), TEXT("`seconds`:4"), TEXT("`seconds`:0"), TEXT("at least 1"));
+	ExpectError(TEXT("Locations/door.json"), TEXT("{`id`:`door`}"), TEXT("{`id`:`door`,`parent`:`door`}"), TEXT("loop"));
+	ExpectError(TEXT("Subjects/guard.json"), TEXT("completionCondition"), TEXT("completionCondtion"), TEXT("unknown field"));
+	ExpectError(TEXT("Subjects/guard.json"), TEXT(",`severity`:`queued`"), TEXT(""), TEXT("\"severity\" is missing"));
+	ExpectError(TEXT("Subjects/guard.json"), TEXT("'made'"), TEXT("'maed'"), TEXT("nothing ever makes guard believe"));
+	ExpectError(TEXT("Subjects/guard.json"), TEXT("`becomesObjective`:`check_noise`"), TEXT("`becomesObjective`:`sleep`"), TEXT("there is no objective \"sleep\""));
+	ExpectError(TEXT("Subjects/guard.json"), TEXT("`id`:`open_gate`"), TEXT("`id`:`watch`"), TEXT("used twice"));
+	ExpectError(TEXT("Subjects/visitor.json"), TEXT("`schedule`:{`before`:`00:00:30`}"), TEXT("`label`:`wait`"), TEXT("can never resolve"));
+	ExpectError(TEXT("Subjects/visitor.json"), TEXT("`schedule`:{`before`:`00:00:30`}"), TEXT("`terminal`:true"), TEXT("can never be reached"));
+	ExpectError(TEXT("Subjects/visitor.json"), TEXT("00:00:30"), TEXT("0:30"), TEXT("HH:MM:SS"));
+	ExpectError(TEXT("Conversations/at_the_gate.json"), TEXT("`begged`"), TEXT("`cried`"), TEXT("no flag \"cried\""));
+
+	TMap<FString, FString> NoRoute = Valid;
+	NoRoute[TEXT("Locations/yard.json")] = TEXT("{`id`:`yard`}");
+	Errors.Reset();
+	LoadFiles(NoRoute, Case, Errors);
+	TestTrue(TEXT("reports a missing route"), Errors.ContainsByPredicate([](const FString &Error) { return Error.Contains(TEXT("no route from \"yard\" to \"hall\"")); }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSimSessionTest, "KishiSimulation.Session", SimTestFlags)
+bool FSimSessionTest::RunTest(const FString &)
+{
+	FSimCase Case;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("loads"), LoadFiles(MakeCaseFiles(), Case, Errors)))
+	{
+		return false;
+	}
+	USimSession &Session = *NewObject<USimSession>();
+
+	// Untouched: 30s wait, 7s walk, 10s talk, then the guard walks 3s and takes 2s to open the gate.
+	Session.StartCase(Case);
+	TestEqual(TEXT("the guard's key is safe"), Session.GetObjectState(TEXT("key")), FName(TEXT("safe")));
+	StepTo(Session, 36);
+	TestEqual(TEXT("not open before the visitor arrives"), Session.GetOpenConversations().Num(), 0);
+	StepTo(Session, 37);
+	TestEqual(TEXT("open on arrival"), Session.GetOpenConversations().Num(), 1);
+	StepTo(Session, 47);
+	TestEqual(TEXT("closed after openSeconds"), Session.GetOpenConversations().Num(), 0);
+	TestEqual(TEXT("the visitor has the key"), Session.GetObjectState(TEXT("key")), FName(TEXT("taken")));
+	StepTo(Session, 1000);
+	TestEqual(TEXT("ending"), Session.GetEnding(), FName(TEXT("opened")));
+	TestEqual(TEXT("end time: the guard notices one step after being told"), Session.GetClock(), 53);
+	TestEqual(TEXT("flags"), Session.GetFlags(), TArray<FName>({TEXT("asked")}));
+	TestFalse(TEXT("no steps after the end"), Session.Step());
+
+	// A queued interruption returns to the interrupted objective, and one hit mid-walk finishes its link.
+	Session.StartCase(Case);
+	TestFalse(TEXT("unknown keyword"), Session.Inject(TEXT("guard"), TEXT("nonsense")));
+	TestTrue(TEXT("inject"), Session.Inject(TEXT("guard"), TEXT("noise")));
+	StepTo(Session, 1);
+	TestTrue(TEXT("accepted"), HasEvent(Session, ESimEventType::InjectAccepted, TEXT("guard"), TEXT("noise")));
+	TestEqual(TEXT("the watch waits under the noise"), Session.GetObjectiveStack(TEXT("guard")), TArray<FName>({TEXT("watch"), TEXT("check_noise")}));
+	StepTo(Session, 12);
+	TestEqual(TEXT("back in the hall: 3s there, 5s checking, 3s back"), Session.GetSubjectLocation(TEXT("guard")), FName(TEXT("hall")));
+	TestEqual(TEXT("watching again"), Session.GetObjectiveStack(TEXT("guard")), TArray<FName>({TEXT("watch")}));
+
+	// A gate above its limit resists.
+	Session.Inject(TEXT("guard"), TEXT("fire"));
+	Session.Inject(TEXT("visitor"), TEXT("fire"));
+	StepTo(Session, 13);
+	TestTrue(TEXT("the guard resists"), HasEvent(Session, ESimEventType::InjectResisted, TEXT("guard"), TEXT("fire")));
+	TestTrue(TEXT("the visitor ignores it"), HasEvent(Session, ESimEventType::InjectIgnored, TEXT("visitor"), TEXT("fire")));
+
+	// Focusing stops the clock. An inject during a conversation waits for it to end.
+	StepTo(Session, 37);
+	TestTrue(TEXT("focus"), Session.FocusConversation(TEXT("at_the_gate")));
+	TestFalse(TEXT("the clock is stopped"), Session.Step());
+	TestEqual(TEXT("both outcomes fit the range"), Session.GetAvailableOutcomes(TEXT("at_the_gate")).Num(), 2);
+	TestFalse(TEXT("an unknown outcome is refused"), Session.FinishConversation(TEXT("shout")));
+	TestTrue(TEXT("finish"), Session.FinishConversation(TEXT("beg")));
+	StepTo(Session, 38);
+	FSimTrait Bold;
+	Session.GetTrait(TEXT("visitor"), TEXT("bold"), Bold);
+	TestEqual(TEXT("begging narrows the range"), Bold.Max, 0.4f);
+	TestEqual(TEXT("and moves the value into it"), Bold.Value, 0.4f);
+	TestTrue(TEXT("flag"), Session.GetFlags().Contains(TEXT("begged")));
+
+	// What earlier runs taught changes what happens without the player, but only within the range.
+	Session.StartCase(Case, {{TEXT("bold"), -5.f}});
+	Session.GetTrait(TEXT("visitor"), TEXT("bold"), Bold);
+	TestEqual(TEXT("the shift stops at the range"), Bold.Value, 0.2f);
+	StepTo(Session, 1000);
+	TestEqual(TEXT("a shy visitor begs"), Session.GetFlags(), TArray<FName>({TEXT("begged")}));
+
+	// A crisis abandons the plan: the gate is never opened.
+	FSimCase Nervous = Case;
+	for (FSimSubject &Subject : Nervous.Subjects)
+	{
+		if (FSimTrait *Calm = Subject.Traits.Find(TEXT("calm")))
+		{
+			Calm->Value = Calm->Min = Calm->Max = 0.3f;
+		}
+	}
+	Session.StartCase(Nervous);
+	Session.Inject(TEXT("guard"), TEXT("fire"));
+	StepTo(Session, 1000);
+	TestEqual(TEXT("time runs out"), Session.GetEnding(), FName(TEXT("late")));
+	TestEqual(TEXT("at the end time"), Session.GetClock(), 90);
+
+	// Speed only changes how many steps run.
+	Session.StartCase(Case);
+	Session.TimeScale = 10.f;
+	Session.Advance(0.55f);
+	TestEqual(TEXT("5 whole steps"), Session.GetClock(), 5);
+	Session.Advance(0.05f);
+	TestEqual(TEXT("the rest is kept"), Session.GetClock(), 6);
+	return true;
+}
+
+#endif
