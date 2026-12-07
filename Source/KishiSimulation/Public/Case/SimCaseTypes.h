@@ -161,6 +161,9 @@ struct KISHISIMULATION_API FSimObjective
 	FName Id;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FString Label;
+	/** Why the subject does it, for the player to read. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Reason;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName Location;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
@@ -228,6 +231,8 @@ struct KISHISIMULATION_API FSimObject
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName HolderSubject;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")

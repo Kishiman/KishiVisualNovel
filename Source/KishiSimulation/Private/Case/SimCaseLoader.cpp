@@ -643,6 +643,7 @@ namespace
 			View.Allow({TEXT("id"), TEXT("label"), TEXT("aiModel"), TEXT("possession"), TEXT("states"), TEXT("advertises")});
 			FSimObject Object;
 			Object.Id = View.Name(TEXT("id"));
+			Object.Label = View.String(TEXT("label"));
 			const FJsonView Possession = View.Child(TEXT("possession"), true);
 			Possession.Allow({TEXT("subjectId"), TEXT("locationId")});
 			ReadHolder(Possession, Object.HolderSubject, Object.HolderLocation);
@@ -767,10 +768,11 @@ namespace
 
 		FSimObjective ReadObjective(const FJsonView &View, const FSimSubject &Subject)
 		{
-			View.Allow({TEXT("id"), TEXT("label"), TEXT("location"), TEXT("schedule"), TEXT("completionCondition"), TEXT("opensConversation"), TEXT("terminal"), TEXT("onStart"), TEXT("onResolve"), TEXT("interruptedBy")});
+			View.Allow({TEXT("id"), TEXT("label"), TEXT("reason"), TEXT("location"), TEXT("schedule"), TEXT("completionCondition"), TEXT("opensConversation"), TEXT("terminal"), TEXT("onStart"), TEXT("onResolve"), TEXT("interruptedBy")});
 			FSimObjective Objective;
 			Objective.Id = View.Name(TEXT("id"), true);
 			Objective.Label = View.String(TEXT("label"));
+			Objective.Reason = View.String(TEXT("reason"));
 			Objective.Location = View.Name(TEXT("location"));
 			CheckObjectiveLocation(View, Subject, Objective.Location);
 
