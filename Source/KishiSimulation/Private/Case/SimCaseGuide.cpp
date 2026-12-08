@@ -99,6 +99,8 @@ namespace
 
 		/** Whether the objective can begin before the run ends. */
 		bool IsReached(const FSimSubject &Subject, int32 Objective) const;
+		/** A moment in the run, in real time and as it is written in the JSON. */
+		FString Moment(int32 Time) const { return Case.StartsAt.GetTicks() == 0 ? ClockText(Time) : FString::Printf(TEXT("%s (%s)"), *Case.GetTimeText(Time), *ClockText(Time)); }
 		FString Describe(const FSimComparison &Comparison, FName Believer) const;
 		FString Describe(const FSimFormula &Formula, FName Believer) const;
 		TArray<FString> Describe(const FSimEffects &Effects) const;
@@ -138,6 +140,10 @@ namespace
 		Add(TEXT("- `HISTORY`: it also happens when the player does nothing."));
 		Add(TEXT("- \"You give\" is the player planting an idea. \"Chooses\" is an outcome picked by the player, or by the person's traits if nobody listens in."));
 		Add(TEXT("- Steps of a plan that happen by themselves are left out of the conditions.\n"));
+		if (!Case.GetDateText(0).IsEmpty())
+		{
+			Add(FString::Printf(TEXT("The run starts on %s at %s. Times in brackets are counted from there, as in the JSON.\n"), *Case.GetDateText(0), *Case.GetTimeText(0)));
+		}
 		WriteEndings();
 		WriteFlags();
 		WriteInterruptions();
@@ -180,7 +186,7 @@ namespace
 		for (const FSimEnding &Ending : Case.Endings)
 		{
 			Add(FString::Printf(TEXT("ENDING %s (%s): \"%s\"%s"), *Ending.Id.ToString(), Types[static_cast<int32>(Ending.Type)], *Ending.Label, Ending.Id == UntouchedEnding ? TEXT("  HISTORY") : TEXT("")));
-			AddCondition(Ending.When.IsSet() ? WhyTrue(Ending.When, NAME_None) : FCondition::All({FString::Printf(TEXT("no other ending is reached by %s"), *ClockText(Case.EndTime))}));
+			AddCondition(Ending.When.IsSet() ? WhyTrue(Ending.When, NAME_None) : FCondition::All({FString::Printf(TEXT("no other ending is reached by %s"), *Moment(Case.EndTime))}));
 			Add(TEXT(""));
 		}
 		EndSection();
@@ -350,7 +356,7 @@ namespace
 				}
 				if (Objective.Before != INDEX_NONE)
 				{
-					Ends.Add(TEXT("it is ") + ClockText(Objective.Before));
+					Ends.Add(TEXT("it is ") + Moment(Objective.Before));
 				}
 				if (Objective.CompletionCondition.IsSet())
 				{
@@ -362,7 +368,7 @@ namespace
 				}
 				if (Objective.After != INDEX_NONE)
 				{
-					Add(TEXT("       NOT BEFORE ") + ClockText(Objective.After));
+					Add(TEXT("       NOT BEFORE ") + Moment(Objective.After));
 				}
 				const TArray<FString> Starts = Describe(Objective.OnStart);
 				if (Starts.Num() > 0)
@@ -378,7 +384,7 @@ namespace
 			}
 			if (Later.Num() > 0)
 			{
-				Add(FString::Printf(TEXT("  After the run ends at %s: %s"), *ClockText(Case.EndTime), *FString::Join(Later, TEXT(", "))));
+				Add(FString::Printf(TEXT("  After the run ends at %s: %s"), *Moment(Case.EndTime), *FString::Join(Later, TEXT(", "))));
 			}
 			Add(TEXT(""));
 		}
@@ -645,7 +651,7 @@ namespace
 		{
 			return FString::Printf(TEXT("you give %s \"%s\"%s"), *Subject.Id.ToString(), *Keyword->Label, *During);
 		}
-		return (Rule.Source == ESimInterruptionSource::Time ? TEXT("it is ") + ClockText(Rule.Time) : Describe(Rule.Condition, Subject.Id)) + During;
+		return (Rule.Source == ESimInterruptionSource::Time ? TEXT("it is ") + Moment(Rule.Time) : Describe(Rule.Condition, Subject.Id)) + During;
 	}
 
 	FString FGuideWriter::DescribeRequirement(const FSimOutcome &Outcome) const

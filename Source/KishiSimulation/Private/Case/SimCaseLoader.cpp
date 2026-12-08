@@ -478,10 +478,14 @@ namespace
 
 		void ReadCase(const FJsonView &View)
 		{
-			View.Allow({TEXT("id"), TEXT("label"), TEXT("suspect"), TEXT("endTime"), TEXT("subjects"), TEXT("objects"), TEXT("globalSignals"), TEXT("endings")});
+			View.Allow({TEXT("id"), TEXT("label"), TEXT("suspect"), TEXT("startsAt"), TEXT("endTime"), TEXT("subjects"), TEXT("objects"), TEXT("globalSignals"), TEXT("endings")});
 			Case.Id = View.Name(TEXT("id"), true);
 			Case.Label = View.String(TEXT("label"));
 			Case.Suspect = View.Name(TEXT("suspect"), true);
+			if (View.Has(TEXT("startsAt")) && !FDateTime::ParseIso8601(*View.String(TEXT("startsAt"), true), Case.StartsAt))
+			{
+				View.Error(TEXT("\"startsAt\" must look like 1971-11-24T14:50:00"));
+			}
 			Case.EndTime = View.Time(TEXT("endTime"), true);
 			for (const FName Id : LoadedSubjects)
 			{

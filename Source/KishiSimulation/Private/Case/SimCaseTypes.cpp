@@ -1,5 +1,26 @@
 #include "Case/SimCaseTypes.h"
 
+FString FSimCase::GetTimeText(int32 Time) const
+{
+	if (StartsAt.GetTicks() == 0)
+	{
+		return FString::Printf(TEXT("%02d:%02d:%02d"), Time / 3600, Time / 60 % 60, Time % 60);
+	}
+	const FDateTime Moment = StartsAt + FTimespan::FromSeconds(Time);
+	return FString::Printf(TEXT("%d:%02d:%02d %s"), Moment.GetHour12(), Moment.GetMinute(), Moment.GetSecond(), Moment.IsMorning() ? TEXT("AM") : TEXT("PM"));
+}
+
+FString FSimCase::GetDateText(int32 Time) const
+{
+	if (StartsAt.GetTicks() == 0)
+	{
+		return FString();
+	}
+	const TCHAR *const Months[] = {TEXT("January"), TEXT("February"), TEXT("March"), TEXT("April"), TEXT("May"), TEXT("June"), TEXT("July"), TEXT("August"), TEXT("September"), TEXT("October"), TEXT("November"), TEXT("December")};
+	const FDateTime Moment = StartsAt + FTimespan::FromSeconds(Time);
+	return FString::Printf(TEXT("%s %d, %d"), Months[Moment.GetMonth() - 1], Moment.GetDay(), Moment.GetYear());
+}
+
 bool FSimCase::FindNextLink(FName From, FName To, FSimLink &OutLink) const
 {
 	const auto IndexOf = [this](FName LocationId) {

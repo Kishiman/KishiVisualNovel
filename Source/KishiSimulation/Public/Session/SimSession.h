@@ -36,6 +36,8 @@ enum class ESimEventType : uint8
 	BeliefChanged,
 	/** Subject raised the profiling flag Id. Sent once per run for each flag. */
 	FlagRaised,
+	/** A choice moved the best guess of Subject's trait Id by Value, such as -0.10. */
+	TraitChanged,
 	/** The keyword Id made Subject change what they do. */
 	InjectAccepted,
 	/** The keyword Id could have worked on Subject, but the trait From was too strong. */

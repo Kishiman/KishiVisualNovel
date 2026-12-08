@@ -75,6 +75,10 @@ int32 USimRunCommandlet::Main(const FString &Params)
 	Session = NewObject<USimSession>(this);
 	Session->StartCase(Case);
 	Print(FString::Printf(TEXT("\n=== %s ==="), *Case.Label));
+	if (!Case.GetDateText(0).IsEmpty())
+	{
+		Print(FString::Printf(TEXT("00:00:00 is %s, %s"), *Case.GetDateText(0), *Case.GetTimeText(0)));
+	}
 	PrintNewEvents();
 
 	for (int32 Index = 0; Index < Script.Num() && !bQuit; ++Index)
@@ -253,6 +257,9 @@ void USimRunCommandlet::PrintEvent(const FSimEvent &Event) const
 		break;
 	case ESimEventType::FlagRaised:
 		Text = FString::Printf(TEXT("  + %s"), *Id);
+		break;
+	case ESimEventType::TraitChanged:
+		Text = FString::Printf(TEXT("  %s %s"), *Id, *Event.Value);
 		break;
 	case ESimEventType::InjectAccepted:
 		Text = FString::Printf(TEXT("%s is influenced by \"%s\""), *Subject, *Id);

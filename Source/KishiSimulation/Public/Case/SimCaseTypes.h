@@ -370,6 +370,9 @@ struct KISHISIMULATION_API FSimCase
 	FString Label;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName Suspect;
+	/** The real date and local time of second 0. Zero ticks: not set. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FDateTime StartsAt = FDateTime(0);
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	int32 EndTime = 0;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
@@ -400,6 +403,11 @@ struct KISHISIMULATION_API FSimCase
 	{
 		return Items.FindByPredicate([ItemId](const T &Item) { return Item.Id == ItemId; });
 	}
+
+	/** The time of day, such as 2:54:30 PM, or the time since the start if the case has no date. */
+	FString GetTimeText(int32 Time) const;
+	/** The date, such as November 24, 1971. Empty if the case has none. */
+	FString GetDateText(int32 Time) const;
 
 	/** The first link on the quickest route. Returns false if there is no route, or From is already To. */
 	bool FindNextLink(FName From, FName To, FSimLink &OutLink) const;

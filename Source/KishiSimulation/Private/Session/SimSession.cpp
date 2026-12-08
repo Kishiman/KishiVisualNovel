@@ -171,6 +171,7 @@ void USimSession::CloseConversation(const FOpenConversation &Open)
 	const FSimConversation &Conversation = *FSimCase::Find(Case.Conversations, Open.Id);
 	const int32 Decider = FindSubject(Conversation.Decides);
 
+	float TraitChange = 0.f;
 	const FSimOutcome *Outcome = FSimCase::Find(Conversation.Outcomes, Open.ChosenOutcome);
 	if (Outcome)
 	{
@@ -179,7 +180,9 @@ void USimSession::CloseConversation(const FOpenConversation &Open)
 		{
 			Trait->Min = FMath::Max(Trait->Min, Outcome->AtLeast);
 			Trait->Max = FMath::Min(Trait->Max, Outcome->AtMost);
+			const float OldValue = Trait->Value;
 			Trait->Value = FMath::Clamp(Trait->Value, Trait->Min, Trait->Max);
+			TraitChange = Trait->Value - OldValue;
 		}
 	}
 	else
@@ -205,6 +208,10 @@ void USimSession::CloseConversation(const FOpenConversation &Open)
 		}
 	}
 	AddEvent(ESimEventType::ConversationClosed, Conversation.Decides, Conversation.Id, Outcome->Id);
+	if (!FMath::IsNearlyZero(TraitChange, 0.005f))
+	{
+		AddEvent(ESimEventType::TraitChanged, Conversation.Decides, Outcome->RequiredTrait).Value = FString::Printf(TEXT("%+.2f"), TraitChange);
+	}
 	ApplyEffects(Outcome->Effects, Conversation.Decides);
 }
 
