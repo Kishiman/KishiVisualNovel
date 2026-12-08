@@ -87,6 +87,7 @@ namespace
 		void WriteInterruptions();
 		void WriteConversations();
 		void WritePlans();
+		void WriteScenes();
 
 		// Why something happens, traced back to what the player does. Things that happen by themselves are left out.
 		FCondition WhyStarted(const FSimSubject &Subject, int32 Objective);
@@ -151,7 +152,31 @@ namespace
 		WriteInterruptions();
 		WriteConversations();
 		WritePlans();
+		WriteScenes();
 		return Text.TrimEnd() + TEXT("\n");
+	}
+
+	void FGuideWriter::WriteScenes()
+	{
+		TMap<FName, TArray<FString>> Scenes;
+		for (const FSimLocation &Location : Case.Locations)
+		{
+			const FName Scene = Case.GetScene(Location.Id);
+			if (!Scene.IsNone())
+			{
+				Scenes.FindOrAdd(Scene).Add(Location.Id.ToString());
+			}
+		}
+		if (Scenes.Num() == 0)
+		{
+			return;
+		}
+		BeginSection(TEXT("Scenes"), TEXT("The player sees one scene at a time, and the others go on without them. Real evidence only counts if they were in its scene, following someone close by, or listened to the conversation."));
+		for (const auto &Pair : Scenes)
+		{
+			Add(FString::Printf(TEXT("SCENE %s: %s"), *Pair.Key.ToString(), *FString::Join(Pair.Value, TEXT(", "))));
+		}
+		EndSection();
 	}
 
 	void FGuideWriter::BeginSection(const TCHAR *Title, const TCHAR *Intro)

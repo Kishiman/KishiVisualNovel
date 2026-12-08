@@ -6,7 +6,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 
-FSimAnchorSet USimAnchorLibrary::CollectAnchors(const UObject *WorldContextObject, const FSimCase &Case, TArray<FString> &Problems)
+FSimAnchorSet USimAnchorLibrary::CollectAnchors(const UObject *WorldContextObject, const FSimCase &Case, TArray<FString> &Problems, FName Scene)
 {
 	FSimAnchorSet Result;
 	Problems.Reset();
@@ -59,7 +59,7 @@ FSimAnchorSet USimAnchorLibrary::CollectAnchors(const UObject *WorldContextObjec
 	}
 	for (const FName Place : Places)
 	{
-		if (!Result.Anchors.Contains(Place))
+		if (!Result.Anchors.Contains(Place) && (Scene.IsNone() || Case.GetScene(Place) == Scene))
 		{
 			Problems.Add(FString::Printf(TEXT("there is no anchor named \"%s\""), *Place.ToString()));
 		}

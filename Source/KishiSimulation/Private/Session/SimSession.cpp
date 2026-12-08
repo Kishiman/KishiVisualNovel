@@ -413,6 +413,7 @@ void USimSession::StartObjectives()
 			if (Case.FindNextLink(State.Location, Current.Location, Link))
 			{
 				State.MovingTo = Link.To;
+				State.MoveSeconds = Link.Seconds;
 				State.MoveSecondsLeft = Link.Seconds;
 				AddEvent(ESimEventType::MoveStarted, Subject.Id, Link.To, State.Location).Seconds = Link.Seconds;
 			}
@@ -690,6 +691,15 @@ FName USimSession::GetSubjectLocation(FName Subject) const
 {
 	const int32 Index = FindSubject(Subject);
 	return Index == INDEX_NONE ? NAME_None : Subjects[Index].Location;
+}
+
+bool USimSession::GetSubjectMove(FName Subject, FName &OutTo, float &OutProgress) const
+{
+	const int32 Index = FindSubject(Subject);
+	const bool bMoving = Index != INDEX_NONE && !Subjects[Index].MovingTo.IsNone();
+	OutTo = bMoving ? Subjects[Index].MovingTo : NAME_None;
+	OutProgress = bMoving ? FMath::Clamp(1.f - (Subjects[Index].MoveSecondsLeft - TimeLeftOver) / Subjects[Index].MoveSeconds, 0.f, 1.f) : 0.f;
+	return bMoving;
 }
 
 TArray<FName> USimSession::GetObjectiveStack(FName Subject) const

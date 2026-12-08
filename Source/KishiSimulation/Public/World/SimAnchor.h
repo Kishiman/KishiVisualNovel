@@ -42,7 +42,7 @@ public:
 	}
 };
 
-/** The anchors of a level, collected once when the simulation starts. */
+/** The anchors in the level. Collect them again after loading or unloading part of it. */
 USTRUCT(BlueprintType)
 struct KISHISIMULATION_API FSimAnchorSet
 {
@@ -58,9 +58,9 @@ class KISHISIMULATION_API USimAnchorLibrary : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
-	/** Find every anchor in the level. Problems lists the names used twice, and the places subjects can go that have no anchor. */
+	/** Find every anchor in the level. Problems lists the names used twice, and the places subjects can go that have no anchor. With a scene, only the places in that scene need one. */
 	UFUNCTION(BlueprintCallable, Category = "Sim Anchor Library", meta = (WorldContext = "WorldContextObject"))
-	static FSimAnchorSet CollectAnchors(const UObject *WorldContextObject, const FSimCase &Case, TArray<FString> &Problems);
+	static FSimAnchorSet CollectAnchors(const UObject *WorldContextObject, const FSimCase &Case, TArray<FString> &Problems, FName Scene = NAME_None);
 
 	/** The anchor for a subject or object at a location: their own spot, else the location, else the place that contains it. None if there is none. */
 	UFUNCTION(BlueprintPure, Category = "Sim Anchor Library")

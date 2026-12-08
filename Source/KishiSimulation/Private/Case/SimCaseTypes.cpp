@@ -89,6 +89,20 @@ bool FSimCase::FindNextLink(FName From, FName To, FSimLink &OutLink) const
 	}
 }
 
+FName FSimCase::GetScene(FName Location) const
+{
+	for (int32 Depth = 0; !Location.IsNone() && Depth <= Locations.Num(); ++Depth)
+	{
+		const FSimLocation *Found = Find(Locations, Location);
+		if (Found && !Found->Scene.IsNone())
+		{
+			return Found->Scene;
+		}
+		Location = Found ? Found->Parent : NAME_None;
+	}
+	return NAME_None;
+}
+
 bool FSimCase::IsInside(FName Location, FName Area) const
 {
 	// The loader rejects parent loops; the limit only guards hand-made data.

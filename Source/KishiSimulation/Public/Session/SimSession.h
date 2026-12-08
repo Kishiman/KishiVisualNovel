@@ -152,6 +152,9 @@ public:
 	/** The last place the subject reached. None: not on the map. */
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	FName GetSubjectLocation(FName Subject) const;
+	/** Whether the subject is walking from their location to a linked one, and how far they are, from 0 to 1. Moves smoothly between steps. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	bool GetSubjectMove(FName Subject, FName &OutTo, float &OutProgress) const;
 	/** The subject's objectives, the current one last. The ones before it were interrupted. Empty when idle. */
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	TArray<FName> GetObjectiveStack(FName Subject) const;
@@ -197,6 +200,7 @@ private:
 		FName Location;
 		/** Set while walking along a link. */
 		FName MovingTo;
+		int32 MoveSeconds = 0;
 		int32 MoveSecondsLeft = 0;
 		TMap<FName, FSimTrait> Traits;
 		TMap<FName, TMap<FName, FString>> Beliefs;

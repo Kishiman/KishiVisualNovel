@@ -602,12 +602,13 @@ namespace
 
 		void ReadLocation(const FJsonView &View)
 		{
-			View.Allow({TEXT("id"), TEXT("label"), TEXT("parent"), TEXT("groundedness"), TEXT("advertises"), TEXT("links")});
+			View.Allow({TEXT("id"), TEXT("label"), TEXT("parent"), TEXT("groundedness"), TEXT("scene"), TEXT("advertises"), TEXT("links")});
 			FSimLocation Location;
 			Location.Id = View.Name(TEXT("id"));
 			Location.Label = View.String(TEXT("label"));
 			Location.Parent = View.Name(TEXT("parent"));
 			Location.Groundedness = View.Name(TEXT("groundedness"));
+			Location.Scene = View.Name(TEXT("scene"));
 			CheckId(View, TEXT("location"), Location.Parent, KnownLocations);
 			for (const FJsonView &Item : View.Children(TEXT("links")))
 			{

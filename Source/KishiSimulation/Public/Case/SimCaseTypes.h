@@ -33,6 +33,9 @@ struct KISHISIMULATION_API FSimLocation
 	FName Parent;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName Groundedness;
+	/** The scene that shows it. None: the same as the place that contains it. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Scene;
 	/** Both directions: the loader adds the way back. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FSimLink> Links;
@@ -420,4 +423,6 @@ struct KISHISIMULATION_API FSimCase
 	bool FindNextLink(FName From, FName To, FSimLink &OutLink) const;
 	/** Whether Location is Area or somewhere inside it. */
 	bool IsInside(FName Location, FName Area) const;
+	/** The scene that shows a location, or None. */
+	FName GetScene(FName Location) const;
 };

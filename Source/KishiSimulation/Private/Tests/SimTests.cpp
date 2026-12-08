@@ -194,7 +194,15 @@ bool FSimSessionTest::RunTest(const FString &)
 	StepTo(Session, 1);
 	TestTrue(TEXT("accepted"), HasEvent(Session, ESimEventType::InjectAccepted, TEXT("guard"), TEXT("noise")));
 	TestEqual(TEXT("the watch waits under the noise"), Session.GetObjectiveStack(TEXT("guard")), TArray<FName>({TEXT("watch"), TEXT("check_noise")}));
+	FName To;
+	float Progress;
+	TestTrue(TEXT("walking to the door"), Session.GetSubjectMove(TEXT("guard"), To, Progress) && To == TEXT("door"));
+	const float FirstProgress = Progress;
+	StepTo(Session, 2);
+	Session.GetSubjectMove(TEXT("guard"), To, Progress);
+	TestEqual(TEXT("a third of the way further each second"), Progress - FirstProgress, 1.f / 3.f, 0.001f);
 	StepTo(Session, 12);
+	TestFalse(TEXT("not walking any more"), Session.GetSubjectMove(TEXT("guard"), To, Progress));
 	TestEqual(TEXT("back in the hall: 3s there, 5s checking, 3s back"), Session.GetSubjectLocation(TEXT("guard")), FName(TEXT("hall")));
 	TestEqual(TEXT("watching again"), Session.GetObjectiveStack(TEXT("guard")), TArray<FName>({TEXT("watch")}));
 
@@ -275,6 +283,12 @@ bool FSimAnchorTest::RunTest(const FString &)
 	TArray<FString> Problems;
 	const FSimAnchorSet Anchors = USimAnchorLibrary::CollectAnchors(World, Case, Problems);
 	TestEqual(TEXT("reports the duplicate and the missing anchor"), Problems.Num(), 2);
+
+	Case.Locations[0].Scene = TEXT("home");
+	Case.Locations[2].Scene = TEXT("roof");
+	TestEqual(TEXT("a place is in the scene of what contains it"), Case.GetScene(TEXT("kitchen")), FName(TEXT("home")));
+	USimAnchorLibrary::CollectAnchors(World, Case, Problems, TEXT("home"));
+	TestEqual(TEXT("other scenes don't need their anchors"), Problems.Num(), 1);
 
 	const auto Find = [&](FName Location, FName Entity) {
 		const USimAnchorComponent *Found = Cast<USimAnchorComponent>(USimAnchorLibrary::FindAnchor(Anchors, Case, Location, Entity));

@@ -28,7 +28,7 @@ public:
 	void HandleSubjectPlaced(FName Subject, FName Location);
 	virtual void HandleSubjectPlaced_Implementation(FName Subject, FName Location) { UE_LOG(LogTemp, Error, TEXT("Required Blueprint implementation missing: ISimSubjectManager::HandleSubjectPlaced")); }
 
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "ISimSubjectManager|Required", meta = (ToolTip = "Required: walk a subject between two linked locations in this many simulated seconds. Follow USimSession::GetSmoothClock, so the walk keeps up at any speed."))
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "ISimSubjectManager|Required", meta = (ToolTip = "Required: walk a subject between two linked locations in this many simulated seconds. Follow USimSession::GetSubjectMove, so the walk keeps up at any speed."))
 	void HandleSubjectMove(FName Subject, FName From, FName To, int32 Seconds);
 	virtual void HandleSubjectMove_Implementation(FName Subject, FName From, FName To, int32 Seconds) { UE_LOG(LogTemp, Error, TEXT("Required Blueprint implementation missing: ISimSubjectManager::HandleSubjectMove")); }
 
