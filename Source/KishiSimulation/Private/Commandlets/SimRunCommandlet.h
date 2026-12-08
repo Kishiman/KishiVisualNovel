@@ -11,7 +11,8 @@ struct FSimEvent;
 
 /**
  * Runs a case as text, without a map:
- * UE4Editor-Cmd.exe <project> -run=SimRun -case=Data/Cases/my_case [-play | -script=<file>] [-details] -silent
+ * UE4Editor-Cmd.exe <project> -run=SimRun -case=Data/Cases/my_case [-play | -script=<file> | -guide] [-details] -silent
+ * -guide writes the case's GUIDE.md instead.
  * -play reads commands from the keyboard and -script from a file, one per line; HelpText lists them. With neither, nobody interferes.
  * Returns 1 if the case has errors or a command in the script fails.
  */

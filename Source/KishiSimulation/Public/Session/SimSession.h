@@ -152,6 +152,9 @@ public:
 	/** The subject's objectives, the current one last. The ones before it were interrupted. Empty when idle. */
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	TArray<FName> GetObjectiveStack(FName Subject) const;
+	/** How far the subject is with an objective that takes a set time, from 0 to 1. Negative if the current one doesn't, or they aren't there yet. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	float GetObjectiveProgress(FName Subject) const;
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	bool GetTrait(FName Subject, FName Trait, FSimTrait &OutTrait) const;
 	/** Returns false if the subject believes nothing about it. */

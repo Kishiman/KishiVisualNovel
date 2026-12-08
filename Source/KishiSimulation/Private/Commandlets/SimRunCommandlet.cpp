@@ -1,5 +1,6 @@
 #include "SimRunCommandlet.h"
 
+#include "Case/SimCaseGuide.h"
 #include "Case/SimCaseLoader.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -57,10 +58,18 @@ int32 USimRunCommandlet::Main(const FString &Params)
 	}
 	FSimCase Case;
 	TArray<FString> Errors;
-	if (!FSimCaseLoader::LoadFolder(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Folder), Case, Errors))
+	const FString FullFolder = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Folder);
+	if (!FSimCaseLoader::LoadFolder(FullFolder, Case, Errors))
 	{
 		Print(FString::Printf(TEXT("%d errors in %s:\n%s"), Errors.Num(), *Folder, *FString::Join(Errors, TEXT("\n"))));
 		return 1;
+	}
+
+	if (FParse::Param(*Params, TEXT("guide")))
+	{
+		const bool bSaved = FFileHelper::SaveStringToFile(FSimCaseGuide::Write(Case), *(FullFolder / TEXT("GUIDE.md")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		Print((bSaved ? TEXT("Wrote ") : TEXT("Can't write ")) + Folder / TEXT("GUIDE.md"));
+		return bSaved ? 0 : 1;
 	}
 
 	Session = NewObject<USimSession>(this);

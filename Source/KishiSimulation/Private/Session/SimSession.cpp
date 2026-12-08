@@ -712,6 +712,23 @@ TArray<FName> USimSession::GetObjectiveStack(FName Subject) const
 	return Result;
 }
 
+float USimSession::GetObjectiveProgress(FName Subject) const
+{
+	const int32 Index = FindSubject(Subject);
+	if (Index == INDEX_NONE || Subjects[Index].bRemoved || Subjects[Index].Stack.Num() == 0)
+	{
+		return -1.f;
+	}
+	const FSubjectState &State = Subjects[Index];
+	const FActiveObjective &Current = State.Stack.Last();
+	const int32 Duration = Case.Subjects[Index].Objectives[Current.Index].Duration;
+	if (Duration <= 0 || !Current.bBegun || !State.MovingTo.IsNone() || State.Location != Current.Location)
+	{
+		return -1.f;
+	}
+	return FMath::Min(static_cast<float>(Current.Elapsed) / Duration, 1.f);
+}
+
 bool USimSession::GetTrait(FName Subject, FName Trait, FSimTrait &OutTrait) const
 {
 	const int32 Index = FindSubject(Subject);
