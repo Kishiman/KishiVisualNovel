@@ -1,5 +1,21 @@
 #include "Case/SimCaseTypes.h"
 
+FSimTrait FSimCase::GetStartingTrait(FName Subject, FName Trait, const TArray<FName> &EarlierFlags) const
+{
+	const FSimSubject *Definition = Find(Subjects, Subject);
+	FSimTrait Result = Definition ? Definition->Traits.FindRef(Trait) : FSimTrait();
+	for (const FSimEvidence &Item : Evidence)
+	{
+		// The written value already reflects what really happened.
+		if (Item.bImaginary && Item.Subject == Subject && Item.Trait == Trait && EarlierFlags.Contains(Item.Flag))
+		{
+			Result.Value += Item.Weight * CarryOver;
+		}
+	}
+	Result.Value = FMath::Clamp(Result.Value, Result.Min, Result.Max);
+	return Result;
+}
+
 FString FSimCase::GetTimeText(int32 Time) const
 {
 	if (StartsAt.GetTicks() == 0)

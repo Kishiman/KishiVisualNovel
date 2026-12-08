@@ -25,18 +25,19 @@ namespace
 			TEXT("`globalSignals`:{`environment`:{`alarm`:`off`,`gate`:`shut`}},")
 			TEXT("`endings`:[{`id`:`opened`,`type`:`historical`,`when`:`environment['gate'] == 'open'`},{`id`:`late`,`type`:`deadEnd`,`when`:`timeout`}]}"));
 		Files.Add(TEXT("Keywords.json"), TEXT("{`keywords`:[{`id`:`noise`,`label`:`a noise`,`tags`:[`noise`]},{`id`:`fire`,`label`:`fire`,`tags`:[`fire`]}]}"));
-		Files.Add(TEXT("Profiling.json"), TEXT("{`traits`:[{`id`:`bold`,`low`:`shy`,`high`:`bold`}],`flags`:[{`flag`:`asked`,`trait`:`bold`,`axis`:`real`,`weight`:0.1},{`flag`:`begged`,`trait`:`bold`,`axis`:`imaginary`,`weight`:-0.1}]}"));
+		Files.Add(TEXT("Profiling.json"), TEXT("{`carryOver`:0.5,`flags`:[{`flag`:`asked`,`trait`:`calm`,`axis`:`real`,`weight`:0.1},{`flag`:`begged`,`trait`:`calm`,`axis`:`imaginary`,`weight`:-0.1},{`flag`:`laughed_at`,`trait`:`bold`,`axis`:`imaginary`,`weight`:-0.4},{`flag`:`crushed`,`trait`:`bold`,`axis`:`imaginary`,`weight`:-1}]}"));
+		Files.Add(TEXT("Traits.json"), TEXT("{`traits`:[{`id`:`bold`,`low`:`shy`,`high`:`bold`},{`id`:`calm`,`low`:`nervous`,`high`:`calm`}]}"));
 		Files.Add(TEXT("Locations/hall.json"), TEXT("{`id`:`hall`,`links`:[{`to`:`door`,`seconds`:3}]}"));
 		Files.Add(TEXT("Locations/door.json"), TEXT("{`id`:`door`}"));
 		Files.Add(TEXT("Locations/yard.json"), TEXT("{`id`:`yard`,`links`:[{`to`:`door`,`seconds`:4}]}"));
 		Files.Add(TEXT("Objects/key.json"), TEXT("{`id`:`key`,`possession`:{`subjectId`:`guard`},`states`:[{`id`:`safe`,`when`:`possessedBy?.tag == 'staff'`},{`id`:`taken`,`when`:`possessedBy?.id == 'visitor'`}]}"));
-		Files.Add(TEXT("Subjects/guard.json"), TEXT("{`id`:`guard`,`aiModel`:`routine`,`startLocation`:`hall`,`profile`:{`traits`:{`calm`:0.5},`tags`:[`staff`]},`objectiveTree`:{`id`:`guard_hall`,`subObjectives`:[")
+		Files.Add(TEXT("Subjects/guard.json"), TEXT("{`id`:`guard`,`aiModel`:`routine`,`startLocation`:`hall`,`profile`:{`traits`:{`calm`:0.5,`bold`:0.5},`tags`:[`staff`]},`objectiveTree`:{`id`:`guard_hall`,`subObjectives`:[")
 			TEXT("{`id`:`watch`,`location`:`hall`,`completionCondition`:`subject.visitor.request == 'made'`,`interruptedBy`:[")
 			TEXT("{`source`:`inject`,`event`:`keyword:noise`,`becomesObjective`:`check_noise`,`severity`:`queued`},")
 			TEXT("{`source`:`inject`,`event`:`keyword:fire`,`profileGate`:{`trait`:`calm`,`resistAbove`:0.4},`becomesObjective`:`check_noise`,`severity`:`crisis`}]},")
 			TEXT("{`id`:`check_noise`,`location`:`door`,`schedule`:{`durationAfterActivation`:`00:00:05`}},")
 			TEXT("{`id`:`open_gate`,`location`:`door`,`schedule`:{`durationAfterActivation`:`00:00:02`},`onResolve`:{`setEnvironment`:{`gate`:`open`}}}]}}"));
-		Files.Add(TEXT("Subjects/visitor.json"), TEXT("{`id`:`visitor`,`aiModel`:`routine`,`startLocation`:`yard`,`profile`:{`traits`:{`bold`:{`value`:0.6,`min`:0.2,`max`:0.8}}},`objectiveTree`:{`id`:`get_in`,`subObjectives`:[")
+		Files.Add(TEXT("Subjects/visitor.json"), TEXT("{`id`:`visitor`,`aiModel`:`routine`,`startLocation`:`yard`,`profile`:{`traits`:{`calm`:{`value`:0.5,`min`:0.2,`max`:0.8},`bold`:{`value`:0.6,`min`:0.2,`max`:0.8}}},`objectiveTree`:{`id`:`get_in`,`subObjectives`:[")
 			TEXT("{`id`:`wait`,`schedule`:{`before`:`00:00:30`}},")
 			TEXT("{`id`:`ask`,`location`:`hall`,`opensConversation`:`at_the_gate`,`onResolve`:{`setPossession`:[{`objectId`:`key`,`subjectId`:`visitor`}],`updatesBelief`:[{`subjectId`:`guard`,`entityId`:`visitor`,`attributes`:{`request`:`made`}}]}}]}}"));
 		Files.Add(TEXT("Conversations/at_the_gate.json"), TEXT("{`id`:`at_the_gate`,`participants`:[`visitor`,`guard`],`location`:`hall`,`decides`:`visitor`,`openSeconds`:10,`defaultOutcome`:`ask`,`outcomes`:[")
@@ -146,6 +147,11 @@ bool FSimValidationTest::RunTest(const FString &)
 	ExpectError(TEXT("Subjects/visitor.json"), TEXT("00:00:30"), TEXT("0:30"), TEXT("HH:MM:SS"));
 	ExpectError(TEXT("Conversations/at_the_gate.json"), TEXT("`begged`"), TEXT("`cried`"), TEXT("no flag \"cried\""));
 
+	ExpectError(TEXT("Conversations/at_the_gate.json"), TEXT("`begged`"), TEXT("`crushed`"), TEXT("can't say anything about that trait"));
+	ExpectError(TEXT("Conversations/at_the_gate.json"), TEXT("`atMost`:0.4"), TEXT("`atMost`:0.1"), TEXT("can never get there"));
+	ExpectError(TEXT("Subjects/guard.json"), TEXT(",`bold`:0.5"), TEXT(""), TEXT("the trait \"bold\" is missing"));
+	ExpectError(TEXT("Subjects/guard.json"), TEXT("`bold`:0.5"), TEXT("`bold`:0.5,`tall`:0.5"), TEXT("\"tall\" is not one of the traits"));
+
 	TMap<FString, FString> NoRoute = Valid;
 	NoRoute[TEXT("Locations/yard.json")] = TEXT("{`id`:`yard`}");
 	Errors.Reset();
@@ -203,22 +209,24 @@ bool FSimSessionTest::RunTest(const FString &)
 	StepTo(Session, 37);
 	TestTrue(TEXT("focus"), Session.FocusConversation(TEXT("at_the_gate")));
 	TestFalse(TEXT("the clock is stopped"), Session.Step());
-	TestEqual(TEXT("both outcomes fit the range"), Session.GetAvailableOutcomes(TEXT("at_the_gate")).Num(), 2);
+	TestEqual(TEXT("he is too bold to beg"), Session.GetLockedOutcomes(TEXT("at_the_gate")), TArray<FName>({TEXT("beg")}));
+	TestFalse(TEXT("a locked outcome is refused"), Session.FinishConversation(TEXT("beg")));
 	TestFalse(TEXT("an unknown outcome is refused"), Session.FinishConversation(TEXT("shout")));
-	TestTrue(TEXT("finish"), Session.FinishConversation(TEXT("beg")));
+	TestTrue(TEXT("finish"), Session.FinishConversation(TEXT("ask")));
 	StepTo(Session, 38);
-	FSimTrait Bold;
-	Session.GetTrait(TEXT("visitor"), TEXT("bold"), Bold);
-	TestEqual(TEXT("begging narrows the range"), Bold.Max, 0.4f);
-	TestEqual(TEXT("and moves the value into it"), Bold.Value, 0.4f);
-	TestTrue(TEXT("flag"), Session.GetFlags().Contains(TEXT("begged")));
+	TestTrue(TEXT("flag"), Session.GetFlags().Contains(TEXT("asked")));
 
-	// What earlier runs taught changes what happens without the player, but only within the range.
-	Session.StartCase(Case, {{TEXT("bold"), -5.f}});
+	// What happened in earlier runs moves the traits, but only within their range.
+	FSimTrait Bold;
+	Session.StartCase(Case, {TEXT("laughed_at"), TEXT("asked")});
 	Session.GetTrait(TEXT("visitor"), TEXT("bold"), Bold);
-	TestEqual(TEXT("the shift stops at the range"), Bold.Value, 0.2f);
+	TestEqual(TEXT("half of the weight carries over"), Bold.Value, 0.4f);
+	StepTo(Session, 37);
+	TestEqual(TEXT("exactly at the limit counts"), Session.GetAvailableOutcomes(TEXT("at_the_gate")), TArray<FName>({TEXT("beg")}));
 	StepTo(Session, 1000);
-	TestEqual(TEXT("a shy visitor begs"), Session.GetFlags(), TArray<FName>({TEXT("begged")}));
+	TestEqual(TEXT("a shy visitor begs by himself"), Session.GetFlags(), TArray<FName>({TEXT("begged")}));
+	TestEqual(TEXT("the change stops at the range"), Case.GetStartingTrait(TEXT("visitor"), TEXT("bold"), {TEXT("crushed")}).Value, 0.2f);
+	TestEqual(TEXT("real evidence changes nothing"), Case.GetStartingTrait(TEXT("visitor"), TEXT("calm"), {TEXT("asked")}).Value, 0.5f);
 
 	// A crisis abandons the plan: the gate is never opened.
 	FSimCase Nervous = Case;

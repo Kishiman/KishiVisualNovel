@@ -3,6 +3,12 @@
 #include "Case/SimCaseAsset.h"
 #include "KishiSimulation.h"
 
+namespace
+{
+	/** Trait values are sums, so one that should be exactly at a limit can be slightly off. */
+	constexpr float TraitTolerance = 0.001f;
+}
+
 FString FSimEvent::ToString() const
 {
 	FString Text = FString::Printf(TEXT("%02d:%02d:%02d %s"), Time / 3600, Time / 60 % 60, Time % 60, *StaticEnum<ESimEventType>()->GetNameStringByValue(static_cast<int64>(Type)));
@@ -27,17 +33,17 @@ FString FSimEvent::ToString() const
 	return Text;
 }
 
-void USimSession::Start(const USimCaseAsset *CaseAsset, const TMap<FName, float> &SuspectTraitShift)
+void USimSession::Start(const USimCaseAsset *CaseAsset, const TArray<FName> &EarlierFlags)
 {
 	if (!CaseAsset || CaseAsset->Data.Subjects.Num() == 0)
 	{
 		UE_LOG(LogKishiSimulation, Error, TEXT("Can't start the simulation: the case asset %s is missing or was never imported"), *GetNameSafe(CaseAsset));
 		return;
 	}
-	StartCase(CaseAsset->Data, SuspectTraitShift);
+	StartCase(CaseAsset->Data, EarlierFlags);
 }
 
-void USimSession::StartCase(const FSimCase &InCase, const TMap<FName, float> &SuspectTraitShift)
+void USimSession::StartCase(const FSimCase &InCase, const TArray<FName> &EarlierFlags)
 {
 	if (&InCase != &Case)
 	{
@@ -60,17 +66,10 @@ void USimSession::StartCase(const FSimCase &InCase, const TMap<FName, float> &Su
 	{
 		FSubjectState &State = Subjects.AddDefaulted_GetRef();
 		State.Location = Subject.StartLocation;
-		State.Traits = Subject.Traits;
 		State.Rules.SetNum(Subject.Interruptions.Num());
-		if (Subject.Id == Case.Suspect)
+		for (const auto &Pair : Subject.Traits)
 		{
-			for (const auto &Shift : SuspectTraitShift)
-			{
-				if (FSimTrait *Trait = State.Traits.Find(Shift.Key))
-				{
-					Trait->Value = FMath::Clamp(Trait->Value + Shift.Value, Trait->Min, Trait->Max);
-				}
-			}
+			State.Traits.Add(Pair.Key, Case.GetStartingTrait(Subject.Id, Pair.Key, EarlierFlags));
 		}
 		AddEvent(ESimEventType::Placed, Subject.Id, Subject.StartLocation);
 	}
@@ -171,29 +170,13 @@ void USimSession::CloseConversation(const FOpenConversation &Open)
 	const FSimConversation &Conversation = *FSimCase::Find(Case.Conversations, Open.Id);
 	const int32 Decider = FindSubject(Conversation.Decides);
 
-	float TraitChange = 0.f;
 	const FSimOutcome *Outcome = FSimCase::Find(Conversation.Outcomes, Open.ChosenOutcome);
-	if (Outcome)
+	if (!Outcome)
 	{
-		// The choice settles part of what was open about the subject, so they stay consistent for the rest of the run.
-		if (FSimTrait *Trait = Subjects[Decider].Traits.Find(Outcome->RequiredTrait))
-		{
-			Trait->Min = FMath::Max(Trait->Min, Outcome->AtLeast);
-			Trait->Max = FMath::Min(Trait->Max, Outcome->AtMost);
-			const float OldValue = Trait->Value;
-			Trait->Value = FMath::Clamp(Trait->Value, Trait->Min, Trait->Max);
-			TraitChange = Trait->Value - OldValue;
-		}
-	}
-	else
-	{
+		const auto Fits = [&](const FSimOutcome &Candidate) { return SuitsSituation(Candidate, Decider) && SuitsTraits(Candidate, Decider); };
 		const FSimOutcome *Default = FSimCase::Find(Conversation.Outcomes, Conversation.DefaultOutcome);
-		Outcome = Default;
-		if (!OutcomeFits(*Default, Decider, false))
-		{
-			const FSimOutcome *Fitting = Conversation.Outcomes.FindByPredicate([&](const FSimOutcome &Other) { return OutcomeFits(Other, Decider, false); });
-			Outcome = Fitting ? Fitting : Default;
-		}
+		const FSimOutcome *Fitting = Fits(*Default) ? Default : Conversation.Outcomes.FindByPredicate(Fits);
+		Outcome = Fitting ? Fitting : Default;
 	}
 
 	for (const FName Participant : Conversation.Participants)
@@ -208,10 +191,6 @@ void USimSession::CloseConversation(const FOpenConversation &Open)
 		}
 	}
 	AddEvent(ESimEventType::ConversationClosed, Conversation.Decides, Conversation.Id, Outcome->Id);
-	if (!FMath::IsNearlyZero(TraitChange, 0.005f))
-	{
-		AddEvent(ESimEventType::TraitChanged, Conversation.Decides, Outcome->RequiredTrait).Value = FString::Printf(TEXT("%+.2f"), TraitChange);
-	}
 	ApplyEffects(Outcome->Effects, Conversation.Decides);
 }
 
@@ -348,7 +327,7 @@ USimSession::ERuleResult USimSession::FireRule(int32 SubjectIndex, int32 RuleInd
 		return ERuleResult::NotApplicable;
 	}
 	const FSimTrait *Gate = State.Traits.Find(Rule.GateTrait);
-	if (Gate && Gate->Value > Rule.ResistAbove)
+	if (Gate && Gate->Value > Rule.ResistAbove + TraitTolerance)
 	{
 		ApplyEffects(Rule.OnReject, Subject.Id);
 		return ERuleResult::Resisted;
@@ -619,20 +598,10 @@ bool USimSession::EvaluateForSubject(const FSimFormula &Formula, int32 SubjectIn
 	});
 }
 
-bool USimSession::OutcomeFits(const FSimOutcome &Outcome, int32 SubjectIndex, bool bAnywhereInRange) const
+bool USimSession::SuitsTraits(const FSimOutcome &Outcome, int32 SubjectIndex) const
 {
-	if (Outcome.When.IsSet() && !EvaluateForSubject(Outcome.When, SubjectIndex))
-	{
-		return false;
-	}
 	const FSimTrait *Trait = Subjects[SubjectIndex].Traits.Find(Outcome.RequiredTrait);
-	if (!Trait)
-	{
-		return true;
-	}
-	const float Low = bAnywhereInRange ? Trait->Min : Trait->Value;
-	const float High = bAnywhereInRange ? Trait->Max : Trait->Value;
-	return High >= Outcome.AtLeast && Low <= Outcome.AtMost;
+	return !Trait || (Trait->Value >= Outcome.AtLeast - TraitTolerance && Trait->Value <= Outcome.AtMost + TraitTolerance);
 }
 
 bool USimSession::Inject(FName Subject, FName Keyword)
@@ -680,7 +649,26 @@ TArray<FName> USimSession::GetAvailableOutcomes(FName Conversation) const
 		const FSimConversation &Definition = *FSimCase::Find(Case.Conversations, Conversation);
 		for (const FSimOutcome &Outcome : Definition.Outcomes)
 		{
-			if (OutcomeFits(Outcome, FindSubject(Definition.Decides), true))
+			const int32 Decider = FindSubject(Definition.Decides);
+			if (SuitsSituation(Outcome, Decider) && SuitsTraits(Outcome, Decider))
+			{
+				Result.Add(Outcome.Id);
+			}
+		}
+	}
+	return Result;
+}
+
+TArray<FName> USimSession::GetLockedOutcomes(FName Conversation) const
+{
+	TArray<FName> Result;
+	if (GetOpenConversations().Contains(Conversation))
+	{
+		const FSimConversation &Definition = *FSimCase::Find(Case.Conversations, Conversation);
+		for (const FSimOutcome &Outcome : Definition.Outcomes)
+		{
+			const int32 Decider = FindSubject(Definition.Decides);
+			if (SuitsSituation(Outcome, Decider) && !SuitsTraits(Outcome, Decider))
 			{
 				Result.Add(Outcome.Id);
 			}

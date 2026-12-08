@@ -17,6 +17,7 @@ namespace
 		TEXT("  who                         where everyone is and what they are doing\n")
 		TEXT("  keywords                    the keywords of this case\n")
 		TEXT("  end                         go on to the end\n")
+		TEXT("  again                       go on to the end, then start a new run with what this one changed\n")
 		TEXT("  quit");
 
 	// Straight to the console, because the log would add its own text to each line.
@@ -73,13 +74,12 @@ int32 USimRunCommandlet::Main(const FString &Params)
 	}
 
 	Session = NewObject<USimSession>(this);
-	Session->StartCase(Case);
 	Print(FString::Printf(TEXT("\n=== %s ==="), *Case.Label));
 	if (!Case.GetDateText(0).IsEmpty())
 	{
 		Print(FString::Printf(TEXT("00:00:00 is %s, %s"), *Case.GetDateText(0), *Case.GetTimeText(0)));
 	}
-	PrintNewEvents();
+	StartRun(Case);
 
 	for (int32 Index = 0; Index < Script.Num() && !bQuit; ++Index)
 	{
@@ -99,8 +99,9 @@ int32 USimRunCommandlet::Main(const FString &Params)
 	{
 		Print(HelpText);
 		ANSICHAR Buffer[512];
-		while (!bQuit && Session->GetEnding().IsNone())
+		while (!bQuit)
 		{
+			PrintResult();
 			Print(TEXT("> "), false);
 			if (!fgets(Buffer, sizeof(Buffer), stdin))
 			{
@@ -198,6 +199,17 @@ bool USimRunCommandlet::Execute(const FString &Line)
 		RunUntil([](const FSimEvent &) { return false; });
 		return true;
 	}
+	if (Command == TEXT("again"))
+	{
+		RunUntil([](const FSimEvent &) { return false; });
+		PrintResult();
+		for (const FName Flag : Session->GetFlags())
+		{
+			EarlierFlags.AddUnique(Flag);
+		}
+		StartRun(Case);
+		return true;
+	}
 	if (Command == TEXT("quit"))
 	{
 		bQuit = true;
@@ -258,9 +270,6 @@ void USimRunCommandlet::PrintEvent(const FSimEvent &Event) const
 	case ESimEventType::FlagRaised:
 		Text = FString::Printf(TEXT("  + %s"), *Id);
 		break;
-	case ESimEventType::TraitChanged:
-		Text = FString::Printf(TEXT("  %s %s"), *Id, *Event.Value);
-		break;
 	case ESimEventType::InjectAccepted:
 		Text = FString::Printf(TEXT("%s is influenced by \"%s\""), *Subject, *Id);
 		break;
@@ -299,20 +308,45 @@ void USimRunCommandlet::PrintSubjects() const
 	}
 }
 
-void USimRunCommandlet::PrintResult() const
+void USimRunCommandlet::StartRun(const FSimCase &Case)
+{
+	Session->StartCase(Case, EarlierFlags);
+	PrintedEvents = 0;
+	bPrintedResult = false;
+	if (EarlierFlags.Num() > 0)
+	{
+		Print(TEXT("\n=== New run+ ==="));
+	}
+	for (const FSimSubject &Subject : Session->GetCase().Subjects)
+	{
+		for (const auto &Pair : Subject.Traits)
+		{
+			FSimTrait Trait;
+			Session->GetTrait(Subject.Id, Pair.Key, Trait);
+			if (!FMath::IsNearlyEqual(Trait.Value, Pair.Value.Value, 0.001f))
+			{
+				Print(FString::Printf(TEXT("  %s's %s is now %.2f instead of %.2f"), *Subject.Id.ToString(), *Pair.Key.ToString(), Trait.Value, Pair.Value.Value));
+			}
+		}
+	}
+	PrintNewEvents();
+}
+
+void USimRunCommandlet::PrintResult()
 {
 	const FSimCase &Case = Session->GetCase();
 	const FSimEnding *Ending = FSimCase::Find(Case.Endings, Session->GetEnding());
-	if (!Ending)
+	if (!Ending || bPrintedResult)
 	{
 		return;
 	}
+	bPrintedResult = true;
 	Print(FString::Printf(TEXT("\n=== %s: %s  [%s] ==="), *TimeText(Session->GetClock()), *Ending->Label, *Ending->Id.ToString()));
 	for (const FSimEvidence &Evidence : Case.Evidence)
 	{
 		if (Session->GetFlags().Contains(Evidence.Flag))
 		{
-			Print(FString::Printf(TEXT("  %-10s %-10s %+.1f  %s"), Evidence.bImaginary ? TEXT("imaginary") : TEXT("real"), *Evidence.Trait.ToString(), Evidence.Weight, *Evidence.Note));
+			Print(FString::Printf(TEXT("  %-10s %-19s %-10s %+.1f  %s"), Evidence.bImaginary ? TEXT("imaginary") : TEXT("real"), *Evidence.Subject.ToString(), *Evidence.Trait.ToString(), Evidence.Weight, *Evidence.Note));
 		}
 	}
 }

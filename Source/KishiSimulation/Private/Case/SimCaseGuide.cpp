@@ -70,7 +70,7 @@ namespace
 
 	FString Number(float Value)
 	{
-		return FString::SanitizeFloat(FMath::RoundToFloat(Value * 100.f) / 100.f).Left(4);
+		return FString::SanitizeFloat(FMath::RoundToFloat(Value * 100.f) / 100.f).Left(Value < 0.f ? 5 : 4);
 	}
 
 	class FGuideWriter
@@ -81,6 +81,7 @@ namespace
 		FString Write();
 
 	private:
+		void WriteProfiles();
 		void WriteEndings();
 		void WriteFlags();
 		void WriteInterruptions();
@@ -144,6 +145,7 @@ namespace
 		{
 			Add(FString::Printf(TEXT("The run starts on %s at %s. Times in brackets are counted from there, as in the JSON.\n"), *Case.GetDateText(0), *Case.GetTimeText(0)));
 		}
+		WriteProfiles();
 		WriteEndings();
 		WriteFlags();
 		WriteInterruptions();
@@ -179,6 +181,22 @@ namespace
 		}
 	}
 
+	void FGuideWriter::WriteProfiles()
+	{
+		BeginSection(TEXT("Profiles"), TEXT("Everyone has the same traits, from 0 to 1. One with a range can start higher or lower in the next runs, depending on what happened in the earlier ones. Nothing changes a trait during a run."));
+		for (const FSimProfileTrait &Trait : Case.ProfileTraits)
+		{
+			Add(FString::Printf(TEXT("TRAIT %s: from \"%s\" to \"%s\""), *Trait.Id.ToString(), *Trait.Low, *Trait.High));
+			for (const FSimSubject &Subject : Case.Subjects)
+			{
+				const FSimTrait Value = Subject.Traits.FindRef(Trait.Id);
+				Add(FString::Printf(TEXT("  %s %s%s"), *Subject.Id.ToString(), *Number(Value.Value), Value.Max > Value.Min ? *FString::Printf(TEXT(", can be %s to %s"), *Number(Value.Min), *Number(Value.Max)) : TEXT("")));
+			}
+			Add(TEXT(""));
+		}
+		EndSection();
+	}
+
 	void FGuideWriter::WriteEndings()
 	{
 		BeginSection(TEXT("Endings"), TEXT("Checked from top to bottom."));
@@ -194,7 +212,7 @@ namespace
 
 	void FGuideWriter::WriteFlags()
 	{
-		BeginSection(TEXT("Flags"), TEXT("What counts as evidence about the suspect, and how to get it. Real evidence also has to be seen by the player."));
+		BeginSection(TEXT("Flags"), TEXT("What counts as evidence, and how to get it. Real evidence also has to be seen by the player. Imaginary evidence moves the trait from the next run on. Each flag counts once."));
 		TArray<FName> Flags;
 		for (const FSimEvidence &Evidence : Case.Evidence)
 		{
@@ -215,7 +233,9 @@ namespace
 			{
 				if (Evidence.Flag == Flag)
 				{
-					Add(FString::Printf(TEXT("  SHOWS %s %s%s (%s): %s"), *Evidence.Trait.ToString(), Evidence.Weight > 0.f ? TEXT("+") : TEXT(""), *Number(Evidence.Weight), Evidence.bImaginary ? TEXT("imaginary") : TEXT("real"), *Evidence.Note));
+					const auto Signed = [](float Value) { return (Value > 0.f ? TEXT("+") : TEXT("")) + Number(Value); };
+					const FString Axis = Evidence.bImaginary ? FString::Printf(TEXT("imaginary, %s in the next run"), *Signed(Evidence.Weight * Case.CarryOver)) : TEXT("real");
+					Add(FString::Printf(TEXT("  SHOWS %s's %s %s (%s): %s"), *Evidence.Subject.ToString(), *Evidence.Trait.ToString(), *Signed(Evidence.Weight), *Axis, *Evidence.Note));
 				}
 			}
 			Add(TEXT(""));
@@ -285,7 +305,7 @@ namespace
 
 	void FGuideWriter::WriteConversations()
 	{
-		BeginSection(TEXT("Conversations"), TEXT("Choosing something that needs a trait also limits that trait for the rest of the run."));
+		BeginSection(TEXT("Conversations"), TEXT("A choice that needs a trait is locked while the trait is too low or too high. The choice itself never changes that trait, so other actions in earlier runs have to unlock it."));
 		for (const FSimConversation &Conversation : Case.Conversations)
 		{
 			TArray<FString> Participants;

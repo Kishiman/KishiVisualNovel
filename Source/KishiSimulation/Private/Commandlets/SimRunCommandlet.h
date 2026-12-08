@@ -32,12 +32,18 @@ private:
 	void PrintNewEvents();
 	void PrintEvent(const FSimEvent &Event) const;
 	void PrintSubjects() const;
-	void PrintResult() const;
+	/** Only once per run. */
+	void PrintResult();
+	/** Start a run that follows on from the earlier ones. */
+	void StartRun(const FSimCase &Case);
 
 	UPROPERTY()
 	USimSession *Session = nullptr;
 
+	/** From the runs before this one. */
+	TArray<FName> EarlierFlags;
 	int32 PrintedEvents = 0;
+	bool bPrintedResult = false;
 	bool bDetails = false;
 	bool bQuit = false;
 };

@@ -226,6 +226,8 @@ namespace
 			const FJsonView CaseView = File(TEXT("Case.json"));
 			const FJsonView KeywordsView = File(TEXT("Keywords.json"));
 			const FJsonView ProfilingView = File(TEXT("Profiling.json"));
+			// Cases share the one in the folder above, unless they have their own.
+			const FJsonView TraitsView = File(IFileManager::Get().FileExists(*(Folder / TEXT("Traits.json"))) ? TEXT("Traits.json") : TEXT("../Traits.json"));
 			if (Errors.Num() > 0)
 			{
 				return; // Everything refers to these, so going on would only bury the real error.
@@ -244,6 +246,7 @@ namespace
 			// In this order, because each part refers to the ones before it.
 			ReadCase(CaseView);
 			ReadKeywords(KeywordsView);
+			ReadTraits(TraitsView);
 			ReadProfiling(ProfilingView);
 			for (const FName Id : KnownLocations)
 			{
@@ -268,7 +271,7 @@ namespace
 			{
 				ReadConversation(ItemFile(TEXT("Conversations"), Id));
 			}
-			CheckSuspectTraits();
+			CheckProfiling();
 			CheckBeliefs();
 		}
 
@@ -555,10 +558,9 @@ namespace
 			}
 		}
 
-		void ReadProfiling(const FJsonView &View)
+		void ReadTraits(const FJsonView &View)
 		{
-			View.Allow({TEXT("carryOver"), TEXT("traits"), TEXT("flags")});
-			Case.CarryOver = View.Number(TEXT("carryOver"), 0.f);
+			View.Allow({TEXT("traits")});
 			for (const FJsonView &Item : View.Children(TEXT("traits"), true))
 			{
 				Item.Allow({TEXT("id"), TEXT("low"), TEXT("high")});
@@ -569,11 +571,19 @@ namespace
 				CheckNewId(Item, Case.ProfileTraits, Trait.Id);
 				Case.ProfileTraits.Add(Trait);
 			}
+		}
+
+		void ReadProfiling(const FJsonView &View)
+		{
+			View.Allow({TEXT("carryOver"), TEXT("flags")});
+			Case.CarryOver = View.Number(TEXT("carryOver"), 0.f);
 			for (const FJsonView &Item : View.Children(TEXT("flags"), true))
 			{
-				Item.Allow({TEXT("flag"), TEXT("trait"), TEXT("axis"), TEXT("weight"), TEXT("note")});
+				Item.Allow({TEXT("flag"), TEXT("subject"), TEXT("trait"), TEXT("axis"), TEXT("weight"), TEXT("note")});
 				FSimEvidence Evidence;
 				Evidence.Flag = Item.Name(TEXT("flag"), true);
+				Evidence.Subject = Item.Has(TEXT("subject")) ? Item.Name(TEXT("subject"), true) : Case.Suspect;
+				CheckId(Item, TEXT("loaded subject"), Evidence.Subject, LoadedSubjects);
 				Evidence.Trait = Item.Name(TEXT("trait"), true);
 				Evidence.Weight = Item.Number(TEXT("weight"), 0.f, true);
 				Evidence.Note = Item.String(TEXT("note"));
@@ -585,7 +595,7 @@ namespace
 				}
 				if (!FSimCase::Find(Case.ProfileTraits, Evidence.Trait))
 				{
-					Item.Error(FString::Printf(TEXT("\"%s\" is not one of the traits in this file"), *Evidence.Trait.ToString()));
+					Item.Error(FString::Printf(TEXT("\"%s\" is not one of the traits in Traits.json"), *Evidence.Trait.ToString()));
 				}
 				Case.Evidence.Add(Evidence);
 			}
@@ -694,6 +704,21 @@ namespace
 				if (Trait.Min < 0.f || Trait.Value < Trait.Min || Trait.Max < Trait.Value || Trait.Max > 1.f)
 				{
 					Traits.Error(FString::Printf(TEXT("\"%s\" must be between 0 and 1, with its value between min and max"), *Pair.Key));
+				}
+			}
+
+			for (const FSimProfileTrait &Trait : Case.ProfileTraits)
+			{
+				if (!Subject.Traits.Contains(Trait.Id))
+				{
+					Profile.Error(FString::Printf(TEXT("the trait \"%s\" is missing"), *Trait.Id.ToString()));
+				}
+			}
+			for (const auto &Pair : Subject.Traits)
+			{
+				if (!FSimCase::Find(Case.ProfileTraits, Pair.Key))
+				{
+					Profile.Error(FString::Printf(TEXT("\"%s\" is not one of the traits in Traits.json"), *Pair.Key.ToString()));
 				}
 			}
 
@@ -883,6 +908,11 @@ namespace
 					CheckTrait(Gate, Subject, Rule.GateTrait);
 				}
 				Rule.OnReject = Effects(Item, TEXT("onReject"));
+				CheckOwnTrait(Item, Subject.Id, Rule.GateTrait, Rule.OnReject);
+				if (Rule.Target != INDEX_NONE)
+				{
+					CheckOwnTrait(Item, Subject.Id, Rule.GateTrait, Subject.Objectives[Rule.Target].OnStart);
+				}
 				Subject.Interruptions.Add(Rule);
 			}
 		}
@@ -892,6 +922,18 @@ namespace
 			if (!Trait.IsNone() && !Subject.Traits.Contains(Trait))
 			{
 				View.Error(FString::Printf(TEXT("%s has no trait \"%s\""), *Subject.Id.ToString(), *Trait.ToString()));
+			}
+		}
+
+		/** Something that depends on a trait must not be what changes it. The way to unlock it has to be somewhere else. */
+		void CheckOwnTrait(const FJsonView &View, FName Subject, FName Trait, const FSimEffects &InEffects)
+		{
+			for (const FSimEvidence &Evidence : Case.Evidence)
+			{
+				if (!Trait.IsNone() && Evidence.Subject == Subject && Evidence.Trait == Trait && InEffects.Flags.Contains(Evidence.Flag))
+				{
+					View.Error(FString::Printf(TEXT("depends on \"%s\", so its flag \"%s\" can't say anything about that trait"), *Trait.ToString(), *Evidence.Flag.ToString()));
+				}
 			}
 		}
 
@@ -944,9 +986,15 @@ namespace
 					if (Decider)
 					{
 						CheckTrait(Requires, *Decider, Outcome.RequiredTrait);
+						const FSimTrait Trait = Decider->Traits.FindRef(Outcome.RequiredTrait);
+						if (Trait.Max < Outcome.AtLeast || Trait.Min > Outcome.AtMost)
+						{
+							Requires.Error(FString::Printf(TEXT("%s's \"%s\" can never get there"), *Decider->Id.ToString(), *Outcome.RequiredTrait.ToString()));
+						}
 					}
 				}
 				Outcome.Effects = Effects(Item, TEXT("effects"));
+				CheckOwnTrait(Item, Conversation.Decides, Outcome.RequiredTrait, Outcome.Effects);
 				CheckNewId(Item, Conversation.Outcomes, Outcome.Id);
 				Conversation.Outcomes.Add(Outcome);
 			}
@@ -957,14 +1005,15 @@ namespace
 			Case.Conversations.Add(Conversation);
 		}
 
-		void CheckSuspectTraits()
+		void CheckProfiling()
 		{
-			const FSimSubject *Suspect = FSimCase::Find(Case.Subjects, Case.Suspect);
-			for (const FSimProfileTrait &Trait : Case.ProfileTraits)
+			for (const FSimEvidence &Evidence : Case.Evidence)
 			{
-				if (Suspect && !Suspect->Traits.Contains(Trait.Id))
+				const FSimSubject *Subject = FSimCase::Find(Case.Subjects, Evidence.Subject);
+				const FSimTrait *Trait = Subject ? Subject->Traits.Find(Evidence.Trait) : nullptr;
+				if (Evidence.bImaginary && Trait && Trait->Min >= Trait->Max)
 				{
-					Errors.Add(FString::Printf(TEXT("Profiling.json: the suspect has no trait \"%s\""), *Trait.Id.ToString()));
+					Errors.Add(FString::Printf(TEXT("Profiling.json: \"%s\" should move %s's \"%s\", which has no range to move in"), *Evidence.Flag.ToString(), *Evidence.Subject.ToString(), *Evidence.Trait.ToString()));
 				}
 			}
 		}

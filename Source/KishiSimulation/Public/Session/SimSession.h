@@ -36,8 +36,6 @@ enum class ESimEventType : uint8
 	BeliefChanged,
 	/** Subject raised the profiling flag Id. Sent once per run for each flag. */
 	FlagRaised,
-	/** A choice moved the best guess of Subject's trait Id by Value, such as -0.10. */
-	TraitChanged,
 	/** The keyword Id made Subject change what they do. */
 	InjectAccepted,
 	/** The keyword Id could have worked on Subject, but the trait From was too strong. */
@@ -97,10 +95,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Sim Session")
 	float TimeScale = 1.f;
 
-	/** Start a run from the beginning. SuspectTraitShift moves the suspect's trait values, within their ranges: what earlier runs taught the player. */
-	UFUNCTION(BlueprintCallable, Category = "Sim Session", meta = (AutoCreateRefTerm = "SuspectTraitShift"))
-	void Start(const USimCaseAsset *CaseAsset, const TMap<FName, float> &SuspectTraitShift);
-	void StartCase(const FSimCase &InCase, const TMap<FName, float> &SuspectTraitShift = TMap<FName, float>());
+	/** Start a run from the beginning. EarlierFlags are the flags raised in earlier runs, which move traits. Traits never change during a run. */
+	UFUNCTION(BlueprintCallable, Category = "Sim Session", meta = (AutoCreateRefTerm = "EarlierFlags"))
+	void Start(const USimCaseAsset *CaseAsset, const TArray<FName> &EarlierFlags);
+	void StartCase(const FSimCase &InCase, const TArray<FName> &EarlierFlags = TArray<FName>());
 
 	/** Run the steps that fit in this much real time. Stops early if a listener focuses a conversation or changes TimeScale. */
 	UFUNCTION(BlueprintCallable, Category = "Sim Session")
@@ -122,9 +120,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sim Session")
 	bool FinishConversation(FName Outcome);
 
-	/** The outcomes the player can choose now in an open conversation: those that fit somewhere in the deciding subject's trait ranges. */
+	/** The outcomes the player can choose now in an open conversation. */
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	TArray<FName> GetAvailableOutcomes(FName Conversation) const;
+	/** The outcomes that suit the situation in an open conversation, but not the deciding subject's traits. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	TArray<FName> GetLockedOutcomes(FName Conversation) const;
 
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	TArray<FName> GetOpenConversations() const;
@@ -262,8 +263,8 @@ private:
 	ERuleResult FireRule(int32 SubjectIndex, int32 RuleIndex);
 	void ApplyEffects(const FSimEffects &Effects, FName Source);
 	bool EvaluateForSubject(const FSimFormula &Formula, int32 SubjectIndex) const;
-	/** bAnywhereInRange: the player decides, so the whole trait range counts. Otherwise only the trait's value does. */
-	bool OutcomeFits(const FSimOutcome &Outcome, int32 SubjectIndex, bool bAnywhereInRange) const;
+	bool SuitsSituation(const FSimOutcome &Outcome, int32 SubjectIndex) const { return !Outcome.When.IsSet() || EvaluateForSubject(Outcome.When, SubjectIndex); }
+	bool SuitsTraits(const FSimOutcome &Outcome, int32 SubjectIndex) const;
 
 	int32 FindSubject(FName Subject) const;
 	FSimEvent &AddEvent(ESimEventType Type, FName Subject, FName Id, FName From = NAME_None);

@@ -96,7 +96,7 @@ struct KISHISIMULATION_API FSimEffects
 	TArray<FName> Flags;
 };
 
-/** A trait's best guess and the range the evidence leaves open. Min equals Max for a known trait. */
+/** How strong a trait is, and the range that runs can move it in. Min equals Max for a known trait, which never moves. */
 USTRUCT(BlueprintType)
 struct KISHISIMULATION_API FSimTrait
 {
@@ -315,7 +315,7 @@ struct KISHISIMULATION_API FSimProfileTrait
 	FString High;
 };
 
-/** What one flag says about one of the suspect's traits. */
+/** What one flag says about a subject's trait. */
 USTRUCT(BlueprintType)
 struct KISHISIMULATION_API FSimEvidence
 {
@@ -323,6 +323,9 @@ struct KISHISIMULATION_API FSimEvidence
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName Flag;
+	/** Whose trait it is. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Subject;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName Trait;
 	/** False: the real axis. */
@@ -389,9 +392,10 @@ struct KISHISIMULATION_API FSimCase
 	TArray<FSimConversation> Conversations;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FSimKeyword> Keywords;
-	/** How much of a trait's imaginary score shifts the suspect's starting value in the next run. */
+	/** How much of the weight of imaginary evidence moves the trait in the next runs. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	float CarryOver = 0.f;
+	/** The profile that every subject has. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FSimProfileTrait> ProfileTraits;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
@@ -403,6 +407,9 @@ struct KISHISIMULATION_API FSimCase
 	{
 		return Items.FindByPredicate([ItemId](const T &Item) { return Item.Id == ItemId; });
 	}
+
+	/** A subject's trait at the start of a run, after earlier runs raised these flags. */
+	FSimTrait GetStartingTrait(FName Subject, FName Trait, const TArray<FName> &EarlierFlags) const;
 
 	/** The time of day, such as 2:54:30 PM, or the time since the start if the case has no date. */
 	FString GetTimeText(int32 Time) const;
