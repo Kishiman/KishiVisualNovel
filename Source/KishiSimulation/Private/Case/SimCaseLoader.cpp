@@ -575,8 +575,7 @@ namespace
 
 		void ReadProfiling(const FJsonView &View)
 		{
-			View.Allow({TEXT("carryOver"), TEXT("flags")});
-			Case.CarryOver = View.Number(TEXT("carryOver"), 0.f);
+			View.Allow({TEXT("flags")});
 			for (const FJsonView &Item : View.Children(TEXT("flags"), true))
 			{
 				Item.Allow({TEXT("flag"), TEXT("subject"), TEXT("trait"), TEXT("axis"), TEXT("weight"), TEXT("note")});
@@ -939,11 +938,12 @@ namespace
 
 		void ReadConversation(const FJsonView &View)
 		{
-			View.Allow({TEXT("id"), TEXT("label"), TEXT("participants"), TEXT("location"), TEXT("decides"), TEXT("openSeconds"), TEXT("keywords"), TEXT("defaultOutcome"), TEXT("outcomes")});
+			View.Allow({TEXT("id"), TEXT("label"), TEXT("participants"), TEXT("voices"), TEXT("location"), TEXT("decides"), TEXT("openSeconds"), TEXT("keywords"), TEXT("defaultOutcome"), TEXT("outcomes")});
 			FSimConversation Conversation;
 			Conversation.Id = View.Name(TEXT("id"));
 			Conversation.Label = View.String(TEXT("label"));
 			Conversation.Participants = View.Names(TEXT("participants"), true);
+			Conversation.Voices = View.Names(TEXT("voices"));
 			Conversation.Location = View.Name(TEXT("location"), true);
 			Conversation.Decides = View.Name(TEXT("decides"), true);
 			Conversation.OpenSeconds = View.Seconds(TEXT("openSeconds"));

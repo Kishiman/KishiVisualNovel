@@ -160,6 +160,8 @@ public:
 	float GetObjectiveProgress(FName Subject) const;
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	bool GetTrait(FName Subject, FName Trait, FSimTrait &OutTrait) const;
+	/** Whether the rule would work on the subject rather than be resisted. */
+	bool PassesGate(FName Subject, const FSimInterruption &Rule) const;
 	/** Returns false if the subject believes nothing about it. */
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	bool GetBelief(FName Subject, FName Entity, FName Attribute, FString &OutValue) const;

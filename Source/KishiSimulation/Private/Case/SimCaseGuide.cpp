@@ -68,9 +68,9 @@ namespace
 		return FString::Printf(TEXT("%02d:%02d:%02d"), Time / 3600, Time / 60 % 60, Time % 60);
 	}
 
-	FString Number(float Value)
+	FString Percent(float Value)
 	{
-		return FString::SanitizeFloat(FMath::RoundToFloat(Value * 100.f) / 100.f).Left(Value < 0.f ? 5 : 4);
+		return FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Value * 100.f));
 	}
 
 	class FGuideWriter
@@ -183,14 +183,14 @@ namespace
 
 	void FGuideWriter::WriteProfiles()
 	{
-		BeginSection(TEXT("Profiles"), TEXT("Everyone has the same traits, from 0 to 1. One with a range can start higher or lower in the next runs, depending on what happened in the earlier ones. Nothing changes a trait during a run."));
+		BeginSection(TEXT("Profiles"), TEXT("Everyone has the same traits, from 0% to 100%. The JSON has them from 0 to 1. One with a range can start higher or lower in the next runs, depending on what happened in the earlier ones. Nothing changes a trait during a run."));
 		for (const FSimProfileTrait &Trait : Case.ProfileTraits)
 		{
 			Add(FString::Printf(TEXT("TRAIT %s: from \"%s\" to \"%s\""), *Trait.Id.ToString(), *Trait.Low, *Trait.High));
 			for (const FSimSubject &Subject : Case.Subjects)
 			{
 				const FSimTrait Value = Subject.Traits.FindRef(Trait.Id);
-				Add(FString::Printf(TEXT("  %s %s%s"), *Subject.Id.ToString(), *Number(Value.Value), Value.Max > Value.Min ? *FString::Printf(TEXT(", can be %s to %s"), *Number(Value.Min), *Number(Value.Max)) : TEXT("")));
+				Add(FString::Printf(TEXT("  %s %s%s"), *Subject.Id.ToString(), *Percent(Value.Value), Value.Max > Value.Min ? *FString::Printf(TEXT(", can be %s to %s"), *Percent(Value.Min), *Percent(Value.Max)) : TEXT("")));
 			}
 			Add(TEXT(""));
 		}
@@ -212,7 +212,7 @@ namespace
 
 	void FGuideWriter::WriteFlags()
 	{
-		BeginSection(TEXT("Flags"), TEXT("What counts as evidence, and how to get it. Real evidence also has to be seen by the player. Imaginary evidence moves the trait from the next run on. Each flag counts once."));
+		BeginSection(TEXT("Flags"), TEXT("What counts as evidence, and how to get it. Real evidence also has to be seen by the player. Imaginary evidence moves the trait by as much as it shows, from the next run on. Each flag counts once."));
 		TArray<FName> Flags;
 		for (const FSimEvidence &Evidence : Case.Evidence)
 		{
@@ -233,8 +233,8 @@ namespace
 			{
 				if (Evidence.Flag == Flag)
 				{
-					const auto Signed = [](float Value) { return (Value > 0.f ? TEXT("+") : TEXT("")) + Number(Value); };
-					const FString Axis = Evidence.bImaginary ? FString::Printf(TEXT("imaginary, %s in the next run"), *Signed(Evidence.Weight * Case.CarryOver)) : TEXT("real");
+					const auto Signed = [](float Value) { return (Value > 0.f ? TEXT("+") : TEXT("")) + Percent(Value); };
+					const FString Axis = Evidence.bImaginary ? TEXT("imaginary") : TEXT("real");
 					Add(FString::Printf(TEXT("  SHOWS %s's %s %s (%s): %s"), *Evidence.Subject.ToString(), *Evidence.Trait.ToString(), *Signed(Evidence.Weight), *Axis, *Evidence.Note));
 				}
 			}
@@ -273,7 +273,7 @@ namespace
 					Add(TEXT("IF ") + DescribeTrigger(Subject, Rule, Keyword));
 					if (!Rule.GateTrait.IsNone())
 					{
-						Add(FString::Printf(TEXT("  AND %s's %s is at most %s  (%s)"), *Subject.Id.ToString(), *Rule.GateTrait.ToString(), *Number(Rule.ResistAbove), *DescribeTrait(Subject, Rule.GateTrait)));
+						Add(FString::Printf(TEXT("  AND %s's %s is at most %s  (%s)"), *Subject.Id.ToString(), *Rule.GateTrait.ToString(), *Percent(Rule.ResistAbove), *DescribeTrait(Subject, Rule.GateTrait)));
 					}
 					const FSimObjective &Target = Subject.Objectives[Rule.Target];
 					Add(FString::Printf(TEXT("THEN %s starts %s: \"%s\""), *Subject.Id.ToString(), *Target.Id.ToString(), *Target.Label));
@@ -313,6 +313,11 @@ namespace
 			{
 				Participants.Add(Participant.ToString());
 			}
+			FString Voices;
+			for (const FName Voice : Conversation.Voices)
+			{
+				Voices += FString::Printf(TEXT(". %s is only heard"), *Voice.ToString());
+			}
 			Add(FString::Printf(TEXT("CONVERSATION %s: \"%s\", open for %d seconds"), *Conversation.Id.ToString(), *Conversation.Label, Conversation.OpenSeconds));
 			FCondition Opens;
 			for (const FSimSubject &Subject : Case.Subjects)
@@ -326,7 +331,7 @@ namespace
 				}
 			}
 			AddCondition(Opens);
-			Add(FString::Printf(TEXT("  NEEDS %s in %s. %s decides"), *FString::Join(Participants, TEXT(" AND ")), *Conversation.Location.ToString(), *Conversation.Decides.ToString()));
+			Add(FString::Printf(TEXT("  NEEDS %s in %s. %s decides%s"), *FString::Join(Participants, TEXT(" AND ")), *Conversation.Location.ToString(), *Conversation.Decides.ToString(), *Voices));
 			for (const FSimOutcome &Outcome : Conversation.Outcomes)
 			{
 				Add(FString::Printf(TEXT("  CHOICE %s: \"%s\"%s"), *Outcome.Id.ToString(), *Outcome.Label, Outcome.Id == Conversation.DefaultOutcome ? TEXT("  (default)") : TEXT("")));
@@ -496,7 +501,7 @@ namespace
 		{
 			return (Trait->Min > Rule.ResistAbove) == bResisted ? FCondition::Always() : FCondition::Never();
 		}
-		return FCondition::All({FString::Printf(TEXT("%s's %s is %s %s"), *Subject.Id.ToString(), *Rule.GateTrait.ToString(), bResisted ? TEXT("above") : TEXT("at most"), *Number(Rule.ResistAbove))});
+		return FCondition::All({FString::Printf(TEXT("%s's %s is %s %s"), *Subject.Id.ToString(), *Rule.GateTrait.ToString(), bResisted ? TEXT("above") : TEXT("at most"), *Percent(Rule.ResistAbove))});
 	}
 
 	FCondition FGuideWriter::WhyChosen(const FSimConversation &Conversation, const FSimOutcome &Outcome)
@@ -679,11 +684,11 @@ namespace
 		TArray<FString> Limits;
 		if (Outcome.AtLeast > 0.f)
 		{
-			Limits.Add(TEXT("at least ") + Number(Outcome.AtLeast));
+			Limits.Add(TEXT("at least ") + Percent(Outcome.AtLeast));
 		}
 		if (Outcome.AtMost < 1.f)
 		{
-			Limits.Add(TEXT("at most ") + Number(Outcome.AtMost));
+			Limits.Add(TEXT("at most ") + Percent(Outcome.AtMost));
 		}
 		return Outcome.RequiredTrait.ToString() + TEXT(" ") + FString::Join(Limits, TEXT(" and "));
 	}
@@ -691,7 +696,7 @@ namespace
 	FString FGuideWriter::DescribeTrait(const FSimSubject &Subject, FName Name) const
 	{
 		const FSimTrait Trait = Subject.Traits.FindRef(Name);
-		return Trait.Max > Trait.Min ? FString::Printf(TEXT("starts at %s, can be %s to %s"), *Number(Trait.Value), *Number(Trait.Min), *Number(Trait.Max)) : FString::Printf(TEXT("it is always %s"), *Number(Trait.Value));
+		return Trait.Max > Trait.Min ? FString::Printf(TEXT("starts at %s, can be %s to %s"), *Percent(Trait.Value), *Percent(Trait.Min), *Percent(Trait.Max)) : FString::Printf(TEXT("it is always %s"), *Percent(Trait.Value));
 	}
 }
 

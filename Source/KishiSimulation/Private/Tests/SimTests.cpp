@@ -25,7 +25,7 @@ namespace
 			TEXT("`globalSignals`:{`environment`:{`alarm`:`off`,`gate`:`shut`}},")
 			TEXT("`endings`:[{`id`:`opened`,`type`:`historical`,`when`:`environment['gate'] == 'open'`},{`id`:`late`,`type`:`deadEnd`,`when`:`timeout`}]}"));
 		Files.Add(TEXT("Keywords.json"), TEXT("{`keywords`:[{`id`:`noise`,`label`:`a noise`,`tags`:[`noise`]},{`id`:`fire`,`label`:`fire`,`tags`:[`fire`]}]}"));
-		Files.Add(TEXT("Profiling.json"), TEXT("{`carryOver`:0.5,`flags`:[{`flag`:`asked`,`trait`:`calm`,`axis`:`real`,`weight`:0.1},{`flag`:`begged`,`trait`:`calm`,`axis`:`imaginary`,`weight`:-0.1},{`flag`:`laughed_at`,`trait`:`bold`,`axis`:`imaginary`,`weight`:-0.4},{`flag`:`crushed`,`trait`:`bold`,`axis`:`imaginary`,`weight`:-1}]}"));
+		Files.Add(TEXT("Profiling.json"), TEXT("{`flags`:[{`flag`:`asked`,`trait`:`calm`,`axis`:`real`,`weight`:0.1},{`flag`:`begged`,`trait`:`calm`,`axis`:`imaginary`,`weight`:-0.1},{`flag`:`laughed_at`,`trait`:`bold`,`axis`:`imaginary`,`weight`:-0.2},{`flag`:`crushed`,`trait`:`bold`,`axis`:`imaginary`,`weight`:-1}]}"));
 		Files.Add(TEXT("Traits.json"), TEXT("{`traits`:[{`id`:`bold`,`low`:`shy`,`high`:`bold`},{`id`:`calm`,`low`:`nervous`,`high`:`calm`}]}"));
 		Files.Add(TEXT("Locations/hall.json"), TEXT("{`id`:`hall`,`links`:[{`to`:`door`,`seconds`:3}]}"));
 		Files.Add(TEXT("Locations/door.json"), TEXT("{`id`:`door`}"));
@@ -220,7 +220,7 @@ bool FSimSessionTest::RunTest(const FString &)
 	FSimTrait Bold;
 	Session.StartCase(Case, {TEXT("laughed_at"), TEXT("asked")});
 	Session.GetTrait(TEXT("visitor"), TEXT("bold"), Bold);
-	TestEqual(TEXT("half of the weight carries over"), Bold.Value, 0.4f);
+	TestEqual(TEXT("the next run starts lower"), Bold.Value, 0.4f);
 	StepTo(Session, 37);
 	TestEqual(TEXT("exactly at the limit counts"), Session.GetAvailableOutcomes(TEXT("at_the_gate")), TArray<FName>({TEXT("beg")}));
 	StepTo(Session, 1000);

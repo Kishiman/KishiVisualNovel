@@ -325,7 +325,7 @@ void USimRunCommandlet::StartRun(const FSimCase &Case)
 			Session->GetTrait(Subject.Id, Pair.Key, Trait);
 			if (!FMath::IsNearlyEqual(Trait.Value, Pair.Value.Value, 0.001f))
 			{
-				Print(FString::Printf(TEXT("  %s's %s is now %.2f instead of %.2f"), *Subject.Id.ToString(), *Pair.Key.ToString(), Trait.Value, Pair.Value.Value));
+				Print(FString::Printf(TEXT("  %s's %s is now %.0f%% instead of %.0f%%"), *Subject.Id.ToString(), *Pair.Key.ToString(), Trait.Value * 100.f, Pair.Value.Value * 100.f));
 			}
 		}
 	}
@@ -346,7 +346,7 @@ void USimRunCommandlet::PrintResult()
 	{
 		if (Session->GetFlags().Contains(Evidence.Flag))
 		{
-			Print(FString::Printf(TEXT("  %-10s %-19s %-10s %+.1f  %s"), Evidence.bImaginary ? TEXT("imaginary") : TEXT("real"), *Evidence.Subject.ToString(), *Evidence.Trait.ToString(), Evidence.Weight, *Evidence.Note));
+			Print(FString::Printf(TEXT("  %-10s %-19s %-10s %+4.0f%%  %s"), Evidence.bImaginary ? TEXT("imaginary") : TEXT("real"), *Evidence.Subject.ToString(), *Evidence.Trait.ToString(), Evidence.Weight * 100.f, *Evidence.Note));
 		}
 	}
 }

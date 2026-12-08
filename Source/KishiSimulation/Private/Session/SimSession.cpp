@@ -326,8 +326,7 @@ USimSession::ERuleResult USimSession::FireRule(int32 SubjectIndex, int32 RuleInd
 	{
 		return ERuleResult::NotApplicable;
 	}
-	const FSimTrait *Gate = State.Traits.Find(Rule.GateTrait);
-	if (Gate && Gate->Value > Rule.ResistAbove + TraitTolerance)
+	if (!PassesGate(Subject.Id, Rule))
 	{
 		ApplyEffects(Rule.OnReject, Subject.Id);
 		return ERuleResult::Resisted;
@@ -730,6 +729,12 @@ bool USimSession::GetTrait(FName Subject, FName Trait, FSimTrait &OutTrait) cons
 	const FSimTrait *Found = Index == INDEX_NONE ? nullptr : Subjects[Index].Traits.Find(Trait);
 	OutTrait = Found ? *Found : FSimTrait();
 	return Found != nullptr;
+}
+
+bool USimSession::PassesGate(FName Subject, const FSimInterruption &Rule) const
+{
+	FSimTrait Trait;
+	return !GetTrait(Subject, Rule.GateTrait, Trait) || Trait.Value <= Rule.ResistAbove + TraitTolerance;
 }
 
 bool USimSession::GetBelief(FName Subject, FName Entity, FName Attribute, FString &OutValue) const

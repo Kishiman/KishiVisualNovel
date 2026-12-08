@@ -275,6 +275,9 @@ struct KISHISIMULATION_API FSimConversation
 	FString Label;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FName> Participants;
+	/** Others who speak in it but aren't there, such as someone on the radio. They don't need to be subjects. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FName> Voices;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName Location;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
@@ -392,9 +395,6 @@ struct KISHISIMULATION_API FSimCase
 	TArray<FSimConversation> Conversations;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FSimKeyword> Keywords;
-	/** How much of the weight of imaginary evidence moves the trait in the next runs. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
-	float CarryOver = 0.f;
 	/** The profile that every subject has. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FSimProfileTrait> ProfileTraits;

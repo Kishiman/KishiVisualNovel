@@ -9,7 +9,7 @@ FSimTrait FSimCase::GetStartingTrait(FName Subject, FName Trait, const TArray<FN
 		// The written value already reflects what really happened.
 		if (Item.bImaginary && Item.Subject == Subject && Item.Trait == Trait && EarlierFlags.Contains(Item.Flag))
 		{
-			Result.Value += Item.Weight * CarryOver;
+			Result.Value += Item.Weight;
 		}
 	}
 	Result.Value = FMath::Clamp(Result.Value, Result.Min, Result.Max);
