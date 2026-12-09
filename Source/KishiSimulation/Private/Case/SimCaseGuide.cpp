@@ -178,11 +178,11 @@ namespace
 		}
 		for (const FSimVehicle &Vehicle : Case.Vehicles)
 		{
-			Add(FString::Printf(TEXT("VEHICLE %s: starts on the route %s"), *Vehicle.Id.ToString(), *Vehicle.Route.ToString()));
+			Add(FString::Printf(TEXT("VEHICLE %s: \"%s\", starts on the route %s"), *Vehicle.Id.ToString(), *Vehicle.Label, *Vehicle.Route.ToString()));
 		}
 		for (const FSimRoute &Route : Case.Routes)
 		{
-			Add(FString::Printf(TEXT("ROUTE %s: %d s%s"), *Route.Id.ToString(), Route.Seconds, Route.bLoop ? TEXT(" for each round") : TEXT("")));
+			Add(FString::Printf(TEXT("ROUTE %s: \"%s\", %d s%s"), *Route.Id.ToString(), *Route.Label, Route.Seconds, Route.bLoop ? TEXT(" for each round") : TEXT("")));
 		}
 		EndSection();
 	}
@@ -350,6 +350,10 @@ namespace
 			for (const FName Voice : Conversation.Voices)
 			{
 				Voices += FString::Printf(TEXT(". %s is only heard"), *Voice.ToString());
+			}
+			for (const FName Place : Conversation.HeardAt)
+			{
+				Voices += FString::Printf(TEXT(". Also heard in %s"), *Place.ToString());
 			}
 			Add(FString::Printf(TEXT("CONVERSATION %s: \"%s\", open for %d seconds"), *Conversation.Id.ToString(), *Conversation.Label, Conversation.OpenSeconds));
 			FCondition Opens;

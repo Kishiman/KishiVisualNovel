@@ -628,9 +628,10 @@ namespace
 			View.Allow({TEXT("routes"), TEXT("vehicles")});
 			for (const FJsonView &Item : View.Children(TEXT("routes"), true))
 			{
-				Item.Allow({TEXT("id"), TEXT("seconds"), TEXT("loop"), TEXT("groundedness"), TEXT("points")});
+				Item.Allow({TEXT("id"), TEXT("label"), TEXT("seconds"), TEXT("loop"), TEXT("groundedness"), TEXT("points")});
 				FSimRoute Route;
 				Route.Id = Item.Name(TEXT("id"), true);
+				Route.Label = Item.String(TEXT("label"));
 				Route.Seconds = Item.Seconds(TEXT("seconds"));
 				Route.bLoop = Item.Bool(TEXT("loop"));
 				Route.Groundedness = Item.Name(TEXT("groundedness"));
@@ -648,9 +649,10 @@ namespace
 			}
 			for (const FJsonView &Item : View.Children(TEXT("vehicles"), true))
 			{
-				Item.Allow({TEXT("id"), TEXT("route")});
+				Item.Allow({TEXT("id"), TEXT("label"), TEXT("route")});
 				FSimVehicle Vehicle;
 				Vehicle.Id = Item.Name(TEXT("id"), true);
+				Vehicle.Label = Item.String(TEXT("label"));
 				Vehicle.Route = Item.Name(TEXT("route"), true);
 				CheckItem(Item, TEXT("route"), Case.Routes, Vehicle.Route);
 				CheckNewId(Item, Case.Vehicles, Vehicle.Id);
@@ -997,19 +999,24 @@ namespace
 
 		void ReadConversation(const FJsonView &View)
 		{
-			View.Allow({TEXT("id"), TEXT("label"), TEXT("participants"), TEXT("voices"), TEXT("location"), TEXT("decides"), TEXT("openSeconds"), TEXT("keywords"), TEXT("defaultOutcome"), TEXT("outcomes")});
+			View.Allow({TEXT("id"), TEXT("label"), TEXT("participants"), TEXT("voices"), TEXT("location"), TEXT("heardAt"), TEXT("decides"), TEXT("openSeconds"), TEXT("keywords"), TEXT("defaultOutcome"), TEXT("outcomes")});
 			FSimConversation Conversation;
 			Conversation.Id = View.Name(TEXT("id"));
 			Conversation.Label = View.String(TEXT("label"));
 			Conversation.Participants = View.Names(TEXT("participants"), true);
 			Conversation.Voices = View.Names(TEXT("voices"));
 			Conversation.Location = View.Name(TEXT("location"), true);
+			Conversation.HeardAt = View.Names(TEXT("heardAt"));
 			Conversation.Decides = View.Name(TEXT("decides"), true);
 			Conversation.OpenSeconds = View.Seconds(TEXT("openSeconds"));
 			Conversation.Keywords = View.Names(TEXT("keywords"));
 			Conversation.DefaultOutcome = View.Name(TEXT("defaultOutcome"), true);
 
 			CheckId(View, TEXT("location"), Conversation.Location, KnownLocations);
+			for (const FName Place : Conversation.HeardAt)
+			{
+				CheckId(View, TEXT("location"), Place, KnownLocations);
+			}
 			for (const FName Participant : Conversation.Participants)
 			{
 				CheckId(View, TEXT("loaded subject"), Participant, LoadedSubjects);

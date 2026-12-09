@@ -297,6 +297,9 @@ struct KISHISIMULATION_API FSimConversation
 	TArray<FName> Voices;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName Location;
+	/** Other locations where it can be heard, over a radio or phone. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FName> HeardAt;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName Decides;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
@@ -389,6 +392,9 @@ struct KISHISIMULATION_API FSimRoute
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName Id;
+	/** What the vehicle does on it, such as "circle over the bay". */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
 	/** Latitude and longitude, in degrees. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FVector2D> Points;
@@ -413,6 +419,8 @@ struct KISHISIMULATION_API FSimVehicle
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
 	/** Where it starts. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName Route;
