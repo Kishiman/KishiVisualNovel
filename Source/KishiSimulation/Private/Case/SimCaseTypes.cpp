@@ -89,6 +89,47 @@ bool FSimCase::FindNextLink(FName From, FName To, FSimLink &OutLink) const
 	}
 }
 
+FVector2D FSimRoute::GetPosition(const FVector2D &Start, float Time, float &OutCourse) const
+{
+	OutCourse = 0.f;
+	if (Points.Num() == 0)
+	{
+		return Start;
+	}
+	// North and east, both in degrees of latitude. Exact enough for a route of a few hundred kilometres.
+	const auto Between = [](const FVector2D &A, const FVector2D &B) { return FVector2D(B.X - A.X, (B.Y - A.Y) * FMath::Cos(FMath::DegreesToRadians((A.X + B.X) * 0.5f))); };
+	float Length = 0.f;
+	for (int32 Index = bLoop ? 0 : 1; Index < Points.Num(); ++Index)
+	{
+		Length += Between(Points[Index == 0 ? Points.Num() - 1 : Index - 1], Points[Index]).Size();
+	}
+
+	float Left = Length * FMath::Max(Time, 0.f) / FMath::Max(Seconds, 1);
+	const float ToFirst = Between(Start, Points[0]).Size();
+	if (bLoop && Length > 0.f && Left > ToFirst)
+	{
+		Left = ToFirst + FMath::Fmod(Left - ToFirst, Length);
+	}
+	FVector2D From = Start;
+	for (int32 Index = 0; Index < Points.Num() + (bLoop ? 1 : 0); ++Index)
+	{
+		const FVector2D &To = Points[Index % Points.Num()];
+		const FVector2D Part = Between(From, To);
+		const float PartLength = Part.Size();
+		if (PartLength > 0.f)
+		{
+			OutCourse = FMath::RadiansToDegrees(FMath::Atan2(Part.Y, Part.X));
+			if (Left < PartLength)
+			{
+				return FMath::Lerp(From, To, Left / PartLength);
+			}
+		}
+		Left -= PartLength;
+		From = To;
+	}
+	return From;
+}
+
 FName FSimCase::GetScene(FName Location) const
 {
 	for (int32 Depth = 0; !Location.IsNone() && Depth <= Locations.Num(); ++Depth)

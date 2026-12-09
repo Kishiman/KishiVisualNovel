@@ -176,6 +176,14 @@ namespace
 		{
 			Add(FString::Printf(TEXT("SCENE %s: %s"), *Pair.Key.ToString(), *FString::Join(Pair.Value, TEXT(", "))));
 		}
+		for (const FSimVehicle &Vehicle : Case.Vehicles)
+		{
+			Add(FString::Printf(TEXT("VEHICLE %s: starts on the route %s"), *Vehicle.Id.ToString(), *Vehicle.Route.ToString()));
+		}
+		for (const FSimRoute &Route : Case.Routes)
+		{
+			Add(FString::Printf(TEXT("ROUTE %s: %d s%s"), *Route.Id.ToString(), Route.Seconds, Route.bLoop ? TEXT(" for each round") : TEXT("")));
+		}
 		EndSection();
 	}
 
@@ -679,6 +687,10 @@ namespace
 		for (const FSimPossessionEffect &Possession : Effects.Possessions)
 		{
 			Result.Add(FString::Printf(TEXT("%s goes to %s"), *Possession.Object.ToString(), *(Possession.Subject.IsNone() ? Possession.Location : Possession.Subject).ToString()));
+		}
+		for (const FSimRouteEffect &Route : Effects.Routes)
+		{
+			Result.Add(FString::Printf(TEXT("%s takes the route %s"), *Route.Vehicle.ToString(), *Route.Route.ToString()));
 		}
 		for (const FSimLocationEffect &Location : Effects.Locations)
 		{

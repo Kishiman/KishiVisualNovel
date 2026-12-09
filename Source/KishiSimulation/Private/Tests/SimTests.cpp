@@ -261,6 +261,44 @@ bool FSimSessionTest::RunTest(const FString &)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSimRouteTest, "KishiSimulation.Routes", SimTestFlags)
+bool FSimRouteTest::RunTest(const FString &)
+{
+	TMap<FString, FString> Files = MakeCaseFiles();
+	Files.Add(TEXT("Routes.json"), TEXT("{`vehicles`:[{`id`:`bus`,`route`:`north`}],`routes`:[")
+		TEXT("{`id`:`north`,`seconds`:40,`points`:[{`lat`:0,`lon`:0},{`lat`:4,`lon`:0}]},")
+		TEXT("{`id`:`round`,`seconds`:8,`loop`:true,`points`:[{`lat`:1,`lon`:0},{`lat`:1,`lon`:1},{`lat`:0,`lon`:1},{`lat`:0,`lon`:0}]}]}"));
+	FString &Guard = Files[TEXT("Subjects/guard.json")];
+	Guard = Guard.Replace(TEXT("{`id`:`check_noise`,"), TEXT("{`id`:`check_noise`,`onStart`:{`setRoute`:[{`vehicleId`:`bus`,`routeId`:`round`}]},"));
+	FSimCase Case;
+	TArray<FString> Errors;
+	if (!TestTrue(TEXT("loads"), LoadFiles(Files, Case, Errors)))
+	{
+		return false;
+	}
+	USimSession &Session = *NewObject<USimSession>();
+	Session.StartCase(Case);
+	FVector2D Position;
+	float Course;
+	const auto Expect = [&](const TCHAR *What, const FVector2D &Expected, float ExpectedCourse) {
+		TestTrue(TEXT("there is a bus"), Session.GetVehiclePosition(TEXT("bus"), Position, Course));
+		TestTrue(FString::Printf(TEXT("%s: at %s, course %.0f"), What, *Position.ToString(), Course), Position.Equals(Expected, 0.01f) && FMath::IsNearlyEqual(Course, ExpectedCourse, 1.f));
+	};
+	StepTo(Session, 4);
+	Expect(TEXT("a tenth of the way after 4 of 40 seconds"), FVector2D(0.4f, 0.f), 0.f);
+	Session.Inject(TEXT("guard"), TEXT("noise"));
+	StepTo(Session, 5);
+	Expect(TEXT("takes the new route from where it is"), FVector2D(0.5f, 0.f), 0.f);
+	StepTo(Session, 7);
+	Expect(TEXT("a quarter of the round, after half a degree to get there"), FVector2D(1.f, 0.5f), 90.f);
+	StepTo(Session, 15);
+	Expect(TEXT("the same place one round later"), FVector2D(1.f, 0.5f), 90.f);
+
+	Files[TEXT("Routes.json")] = Files[TEXT("Routes.json")].Replace(TEXT("`route`:`north`"), TEXT("`route`:`south`"));
+	TestFalse(TEXT("an unknown route is an error"), LoadFiles(Files, Case, Errors));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSimAnchorTest, "KishiSimulation.Anchors", SimTestFlags)
 bool FSimAnchorTest::RunTest(const FString &)
 {

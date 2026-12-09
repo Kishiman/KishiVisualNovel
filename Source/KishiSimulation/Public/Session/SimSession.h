@@ -46,6 +46,8 @@ enum class ESimEventType : uint8
 	ConversationOpened,
 	/** The conversation Id closed with the outcome From. Subject is who decided. */
 	ConversationClosed,
+	/** The vehicle Id took the route From. */
+	RouteStarted,
 	/** The run reached the ending Id. */
 	CaseEnded
 };
@@ -155,6 +157,9 @@ public:
 	/** Whether the subject is walking from their location to a linked one, and how far they are, from 0 to 1. Moves smoothly between steps. */
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	bool GetSubjectMove(FName Subject, FName &OutTo, float &OutProgress) const;
+	/** Where a vehicle is, as latitude and longitude, and its course: degrees clockwise from north. Moves smoothly between steps. Returns false if there is no such vehicle. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	bool GetVehiclePosition(FName Vehicle, FVector2D &OutPosition, float &OutCourse) const;
 	/** The subject's objectives, the current one last. The ones before it were interrupted. Empty when idle. */
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	TArray<FName> GetObjectiveStack(FName Subject) const;
@@ -225,6 +230,15 @@ private:
 		FName State;
 	};
 
+	/** Same index as the vehicle in Case.Vehicles. */
+	struct FVehicleState
+	{
+		FName Route;
+		/** Where and when it took the route. */
+		FVector2D Start = FVector2D::ZeroVector;
+		int32 StartTime = 0;
+	};
+
 	struct FOpenConversation
 	{
 		FName Id;
@@ -273,6 +287,7 @@ private:
 	bool SuitsTraits(const FSimOutcome &Outcome, int32 SubjectIndex) const;
 
 	int32 FindSubject(FName Subject) const;
+	FVector2D GetVehiclePositionAt(const FVehicleState &State, float Time, float &OutCourse) const;
 	FSimEvent &AddEvent(ESimEventType Type, FName Subject, FName Id, FName From = NAME_None);
 	void BroadcastFrom(int32 FirstEvent);
 
@@ -290,6 +305,7 @@ private:
 	TMap<FName, FString> Environment;
 	TArray<FSubjectState> Subjects;
 	TArray<FObjectState> Objects;
+	TArray<FVehicleState> Vehicles;
 	TArray<FOpenConversation> Conversations;
 	TArray<FPendingInject> Injects;
 	TArray<FName> Flags;

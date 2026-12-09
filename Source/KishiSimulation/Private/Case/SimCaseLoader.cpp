@@ -245,6 +245,10 @@ namespace
 
 			// In this order, because each part refers to the ones before it.
 			ReadCase(CaseView);
+			if (IFileManager::Get().FileExists(*(Folder / TEXT("Routes.json"))))
+			{
+				ReadRoutes(File(TEXT("Routes.json")));
+			}
 			ReadKeywords(KeywordsView);
 			ReadTraits(TraitsView);
 			ReadProfiling(ProfilingView);
@@ -426,7 +430,7 @@ namespace
 		FSimEffects Effects(const FJsonView &Owner, const TCHAR *Key)
 		{
 			const FJsonView View = Owner.Child(Key);
-			View.Allow({TEXT("setEnvironment"), TEXT("setPossession"), TEXT("setLocation"), TEXT("updatesBelief"), TEXT("flags")});
+			View.Allow({TEXT("setEnvironment"), TEXT("setPossession"), TEXT("setLocation"), TEXT("setRoute"), TEXT("updatesBelief"), TEXT("flags")});
 
 			FSimEffects Result;
 			Result.Environment = View.Strings(TEXT("setEnvironment"));
@@ -453,6 +457,15 @@ namespace
 					Effect.Location = Item.Name(TEXT("locationId"), true);
 					CheckId(Item, TEXT("location"), Effect.Location, KnownLocations);
 				}
+			}
+			for (const FJsonView &Item : View.Children(TEXT("setRoute")))
+			{
+				Item.Allow({TEXT("vehicleId"), TEXT("routeId")});
+				FSimRouteEffect &Effect = Result.Routes.AddDefaulted_GetRef();
+				Effect.Vehicle = Item.Name(TEXT("vehicleId"), true);
+				Effect.Route = Item.Name(TEXT("routeId"), true);
+				CheckItem(Item, TEXT("vehicle"), Case.Vehicles, Effect.Vehicle);
+				CheckItem(Item, TEXT("route"), Case.Routes, Effect.Route);
 			}
 			for (const FJsonView &Item : View.Children(TEXT("updatesBelief")))
 			{
@@ -597,6 +610,51 @@ namespace
 					Item.Error(FString::Printf(TEXT("\"%s\" is not one of the traits in Traits.json"), *Evidence.Trait.ToString()));
 				}
 				Case.Evidence.Add(Evidence);
+			}
+		}
+
+		/** Reports an id that Routes.json doesn't have. */
+		template <typename T>
+		static void CheckItem(const FJsonView &View, const TCHAR *Kind, const TArray<T> &Items, FName Id)
+		{
+			if (!Id.IsNone() && !FSimCase::Find(Items, Id))
+			{
+				View.Error(FString::Printf(TEXT("Routes.json has no %s \"%s\""), Kind, *Id.ToString()));
+			}
+		}
+
+		void ReadRoutes(const FJsonView &View)
+		{
+			View.Allow({TEXT("routes"), TEXT("vehicles")});
+			for (const FJsonView &Item : View.Children(TEXT("routes"), true))
+			{
+				Item.Allow({TEXT("id"), TEXT("seconds"), TEXT("loop"), TEXT("groundedness"), TEXT("points")});
+				FSimRoute Route;
+				Route.Id = Item.Name(TEXT("id"), true);
+				Route.Seconds = Item.Seconds(TEXT("seconds"));
+				Route.bLoop = Item.Bool(TEXT("loop"));
+				Route.Groundedness = Item.Name(TEXT("groundedness"));
+				for (const FJsonView &Point : Item.Children(TEXT("points"), true))
+				{
+					Point.Allow({TEXT("lat"), TEXT("lon")});
+					Route.Points.Emplace(Point.Number(TEXT("lat"), 0.f, true), Point.Number(TEXT("lon"), 0.f, true));
+				}
+				if (Route.Points.Num() < 2)
+				{
+					Item.Error(TEXT("a route needs at least two points"));
+				}
+				CheckNewId(Item, Case.Routes, Route.Id);
+				Case.Routes.Add(Route);
+			}
+			for (const FJsonView &Item : View.Children(TEXT("vehicles"), true))
+			{
+				Item.Allow({TEXT("id"), TEXT("route")});
+				FSimVehicle Vehicle;
+				Vehicle.Id = Item.Name(TEXT("id"), true);
+				Vehicle.Route = Item.Name(TEXT("route"), true);
+				CheckItem(Item, TEXT("route"), Case.Routes, Vehicle.Route);
+				CheckNewId(Item, Case.Vehicles, Vehicle.Id);
+				Case.Vehicles.Add(Vehicle);
 			}
 		}
 

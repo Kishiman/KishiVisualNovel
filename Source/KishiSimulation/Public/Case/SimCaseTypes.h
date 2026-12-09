@@ -67,6 +67,18 @@ struct KISHISIMULATION_API FSimLocationEffect
 	FName Location;
 };
 
+/** Puts a vehicle on another route. It flies or drives there from where it is. */
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimRouteEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Vehicle;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Route;
+};
+
 USTRUCT(BlueprintType)
 struct KISHISIMULATION_API FSimBeliefEffect
 {
@@ -95,6 +107,8 @@ struct KISHISIMULATION_API FSimEffects
 	TArray<FSimLocationEffect> Locations;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FSimBeliefEffect> Beliefs;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimRouteEffect> Routes;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FName> Flags;
 };
@@ -367,6 +381,43 @@ struct KISHISIMULATION_API FSimEnding
 	FSimFormula When;
 };
 
+/** A line over the map, for vehicles. */
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimRoute
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	/** Latitude and longitude, in degrees. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FVector2D> Points;
+	/** How long it takes from the first point to the last, or once around. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	int32 Seconds = 1;
+	/** Goes around until the vehicle gets another route. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	bool bLoop = false;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Groundedness;
+
+	/** Where a vehicle is that began at Start and went on this route for Time seconds, and its course: degrees clockwise from north. */
+	FVector2D GetPosition(const FVector2D &Start, float Time, float &OutCourse) const;
+};
+
+/** Something that moves over the map, such as the plane that a scene takes place in. */
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimVehicle
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	/** Where it starts. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Route;
+};
+
 /** Everything a run needs, validated. Subjects, objects, locations and conversations are sorted by Id. */
 USTRUCT(BlueprintType)
 struct KISHISIMULATION_API FSimCase
@@ -394,6 +445,10 @@ struct KISHISIMULATION_API FSimCase
 	TArray<FSimObject> Objects;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FSimLocation> Locations;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimRoute> Routes;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimVehicle> Vehicles;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FSimConversation> Conversations;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")

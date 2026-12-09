@@ -82,6 +82,15 @@ void USimSession::StartCase(const FSimCase &InCase, const TArray<FName> &Earlier
 		State.HolderLocation = Object.HolderLocation;
 		AddEvent(ESimEventType::PossessionChanged, State.HolderSubject, Object.Id, State.HolderLocation);
 	}
+	Vehicles.Reset();
+	for (const FSimVehicle &Vehicle : Case.Vehicles)
+	{
+		FVehicleState &State = Vehicles.AddDefaulted_GetRef();
+		const FSimRoute *Route = FSimCase::Find(Case.Routes, Vehicle.Route);
+		State.Route = Vehicle.Route;
+		State.Start = Route && Route->Points.Num() > 0 ? Route->Points[0] : FVector2D::ZeroVector;
+		AddEvent(ESimEventType::RouteStarted, NAME_None, Vehicle.Id, Vehicle.Route);
+	}
 	StartObjectives();
 	OpenConversations();
 	UpdateObjectStates();
@@ -552,6 +561,19 @@ void USimSession::ApplyEffects(const FSimEffects &Effects, FName Source)
 			AddEvent(ESimEventType::Placed, Effect.Subject, Effect.Location);
 		}
 	}
+	for (const FSimRouteEffect &Effect : Effects.Routes)
+	{
+		const int32 Index = Case.Vehicles.IndexOfByPredicate([&](const FSimVehicle &Vehicle) { return Vehicle.Id == Effect.Vehicle; });
+		if (Index != INDEX_NONE && Vehicles[Index].Route != Effect.Route)
+		{
+			FVehicleState &State = Vehicles[Index];
+			float Course;
+			State.Start = GetVehiclePositionAt(State, Clock, Course);
+			State.StartTime = Clock;
+			State.Route = Effect.Route;
+			AddEvent(ESimEventType::RouteStarted, NAME_None, Effect.Vehicle, Effect.Route);
+		}
+	}
 	for (const FSimBeliefEffect &Effect : Effects.Beliefs)
 	{
 		const int32 Index = FindSubject(Effect.Subject);
@@ -700,6 +722,24 @@ bool USimSession::GetSubjectMove(FName Subject, FName &OutTo, float &OutProgress
 	OutTo = bMoving ? Subjects[Index].MovingTo : NAME_None;
 	OutProgress = bMoving ? FMath::Clamp(1.f - (Subjects[Index].MoveSecondsLeft - TimeLeftOver) / Subjects[Index].MoveSeconds, 0.f, 1.f) : 0.f;
 	return bMoving;
+}
+
+FVector2D USimSession::GetVehiclePositionAt(const FVehicleState &State, float Time, float &OutCourse) const
+{
+	const FSimRoute *Route = FSimCase::Find(Case.Routes, State.Route);
+	OutCourse = 0.f;
+	return Route ? Route->GetPosition(State.Start, Time - State.StartTime, OutCourse) : State.Start;
+}
+
+bool USimSession::GetVehiclePosition(FName Vehicle, FVector2D &OutPosition, float &OutCourse) const
+{
+	const int32 Index = Case.Vehicles.IndexOfByPredicate([Vehicle](const FSimVehicle &Candidate) { return Candidate.Id == Vehicle; });
+	if (!Vehicles.IsValidIndex(Index))
+	{
+		return false;
+	}
+	OutPosition = GetVehiclePositionAt(Vehicles[Index], GetSmoothClock(), OutCourse);
+	return true;
 }
 
 TArray<FName> USimSession::GetObjectiveStack(FName Subject) const
