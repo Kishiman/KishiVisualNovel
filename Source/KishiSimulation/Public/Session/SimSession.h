@@ -76,6 +76,33 @@ struct KISHISIMULATION_API FSimEvent
 	FString ToString() const;
 };
 
+UENUM(BlueprintType)
+enum class ESimInputType : uint8
+{
+	/** Inject the keyword Id into Subject. */
+	Inject,
+	/** Focus the conversation Id. */
+	Focus,
+	/** Finish the focused conversation with the outcome Id. */
+	Finish
+};
+
+/** Something the player did that changed the run, at the clock time it happened. Replaying them gives the same run. */
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimInput
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Sim")
+	int32 Time = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Sim")
+	ESimInputType Type = ESimInputType::Inject;
+	UPROPERTY(BlueprintReadOnly, Category = "Sim")
+	FName Subject;
+	UPROPERTY(BlueprintReadOnly, Category = "Sim")
+	FName Id;
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FSimEventSignature, const FSimEvent &, Event);
 
 /**
@@ -121,6 +148,20 @@ public:
 	/** End the focused conversation with one of its available outcomes, or None for what would have happened without the player. Returns false, and stays focused, if the outcome isn't available. */
 	UFUNCTION(BlueprintCallable, Category = "Sim Session")
 	bool FinishConversation(FName Outcome);
+
+	/** What the player did in this run, in order. Save it with the run's EarlierFlags to load the run later. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	const TArray<FSimInput> &GetInputs() const { return Inputs; }
+	/** The flags the run started with. */
+	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	const TArray<FName> &GetEarlierFlags() const { return EarlierFlags; }
+
+	/**
+	 * Load a run: play the inputs at their times on a run just started with the same EarlierFlags, then step on until the clock
+	 * reaches Until. Events are sent as usual. Returns false if an input no longer fits, as when the case has changed since.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sim Session")
+	bool Replay(const TArray<FSimInput> &InInputs, int32 Until);
 
 	/** The outcomes the player can choose now in an open conversation. */
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
@@ -308,6 +349,8 @@ private:
 	TArray<FVehicleState> Vehicles;
 	TArray<FOpenConversation> Conversations;
 	TArray<FPendingInject> Injects;
+	TArray<FSimInput> Inputs;
+	TArray<FName> EarlierFlags;
 	TArray<FName> Flags;
 	TArray<FSimEvent> Log;
 };

@@ -33,18 +33,20 @@ FString FSimEvent::ToString() const
 	return Text;
 }
 
-void USimSession::Start(const USimCaseAsset *CaseAsset, const TArray<FName> &EarlierFlags)
+void USimSession::Start(const USimCaseAsset *CaseAsset, const TArray<FName> &InEarlierFlags)
 {
 	if (!CaseAsset || CaseAsset->Data.Subjects.Num() == 0)
 	{
 		UE_LOG(LogKishiSimulation, Error, TEXT("Can't start the simulation: the case asset %s is missing or was never imported"), *GetNameSafe(CaseAsset));
 		return;
 	}
-	StartCase(CaseAsset->Data, EarlierFlags);
+	StartCase(CaseAsset->Data, InEarlierFlags);
 }
 
-void USimSession::StartCase(const FSimCase &InCase, const TArray<FName> &EarlierFlags)
+void USimSession::StartCase(const FSimCase &InCase, const TArray<FName> &InEarlierFlags)
 {
+	EarlierFlags = InEarlierFlags;
+	Inputs.Reset();
 	if (&InCase != &Case)
 	{
 		Case = InCase;
@@ -636,6 +638,7 @@ bool USimSession::Inject(FName Subject, FName Keyword)
 	FPendingInject &Pending = Injects.AddDefaulted_GetRef();
 	Pending.Subject = Index;
 	Pending.Keyword = Keyword;
+	Inputs.Add({Clock, ESimInputType::Inject, Subject, Keyword});
 	return true;
 }
 
@@ -647,6 +650,7 @@ bool USimSession::FocusConversation(FName Conversation)
 		return false;
 	}
 	Focused = Conversation;
+	Inputs.Add({Clock, ESimInputType::Focus, NAME_None, Conversation});
 	return true;
 }
 
@@ -660,7 +664,29 @@ bool USimSession::FinishConversation(FName Outcome)
 	Open->bFinishedByPlayer = true;
 	Open->ChosenOutcome = Outcome;
 	Focused = NAME_None;
+	Inputs.Add({Clock, ESimInputType::Finish, NAME_None, Outcome});
 	return true;
+}
+
+bool USimSession::Replay(const TArray<FSimInput> &InInputs, int32 Until)
+{
+	const TArray<FSimInput> Copy = InInputs; // Applying them adds to Inputs, which may be the same array.
+	for (const FSimInput &Input : Copy)
+	{
+		while (Clock < Input.Time && Step())
+		{
+		}
+		const bool bApplied = Clock == Input.Time && (Input.Type == ESimInputType::Inject ? Inject(Input.Subject, Input.Id)
+			: Input.Type == ESimInputType::Focus ? FocusConversation(Input.Id) : FinishConversation(Input.Id));
+		if (!bApplied)
+		{
+			return false;
+		}
+	}
+	while (Clock < Until && Step())
+	{
+	}
+	return Clock == Until;
 }
 
 TArray<FName> USimSession::GetAvailableOutcomes(FName Conversation) const

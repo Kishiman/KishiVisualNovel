@@ -1,3 +1,4 @@
+#include "Algo/Compare.h"
 #include "Case/SimCaseLoader.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -250,6 +251,28 @@ bool FSimSessionTest::RunTest(const FString &)
 	StepTo(Session, 1000);
 	TestEqual(TEXT("time runs out"), Session.GetEnding(), FName(TEXT("late")));
 	TestEqual(TEXT("at the end time"), Session.GetClock(), 90);
+
+	// Replaying the player's inputs gives the same run, up to any time.
+	Session.StartCase(Case, {TEXT("asked")});
+	TestTrue(TEXT("inject"), Session.Inject(TEXT("guard"), TEXT("noise")));
+	StepTo(Session, 37);
+	TestTrue(TEXT("focus at the gate"), Session.FocusConversation(TEXT("at_the_gate")));
+	TestTrue(TEXT("finish at the gate"), Session.FinishConversation(TEXT("ask")));
+	StepTo(Session, 45);
+	const int32 Until = Session.GetClock(); // Where the run got to: it may have ended before 45.
+	const FName Ending = Session.GetEnding();
+	const TArray<FSimInput> Inputs = Session.GetInputs();
+	const TArray<FSimEvent> Played = Session.GetLog();
+	TestEqual(TEXT("three inputs"), Inputs.Num(), 3);
+	Session.StartCase(Case, Session.GetEarlierFlags());
+	TestTrue(TEXT("replay"), Session.Replay(Inputs, Until));
+	TestEqual(TEXT("same ending"), Session.GetEnding(), Ending);
+	TestEqual(TEXT("same log"), Session.GetLog().Num(), Played.Num());
+	TestTrue(TEXT("same events"), Algo::CompareByPredicate(Session.GetLog(), Played, [](const FSimEvent &A, const FSimEvent &B) { return A.ToString() == B.ToString(); }));
+	TestEqual(TEXT("the inputs are kept"), Session.GetInputs().Num(), 3);
+	TestEqual(TEXT("and the earlier flags"), Session.GetEarlierFlags(), TArray<FName>({TEXT("asked")}));
+	Session.StartCase(Case);
+	TestFalse(TEXT("an outcome that never opened fails"), Session.Replay({{5, ESimInputType::Finish, NAME_None, TEXT("ask")}}, 10));
 
 	// Speed only changes how many steps run.
 	Session.StartCase(Case);
