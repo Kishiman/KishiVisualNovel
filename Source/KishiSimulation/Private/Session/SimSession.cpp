@@ -730,7 +730,10 @@ TArray<FName> USimSession::GetOpenConversations() const
 	TArray<FName> Result;
 	for (const FOpenConversation &Open : Conversations)
 	{
-		Result.Add(Open.Id);
+		if (!Open.bFinishedByPlayer) // It closes at the next step.
+		{
+			Result.Add(Open.Id);
+		}
 	}
 	return Result;
 }

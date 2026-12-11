@@ -426,6 +426,45 @@ struct KISHISIMULATION_API FSimVehicle
 	FName Route;
 };
 
+/** Conversations that play as one cutscene, each as it opens. */
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimCutscene
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
+	/** In the order they usually open. Some may never open, such as one that only follows a planted idea. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FName> Conversations;
+};
+
+/** A moment of the story: the clock stops there so the player can look around, until they move on. */
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimBeat
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
+	/** When the clock stops, in seconds after the start. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	int32 Time = 0;
+	/** What the narrator says on the way into it. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Transition;
+	/** Plays when the player moves on. Its Id is None if the moment has none. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FSimCutscene Required;
+	/** The player may watch these before moving on. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimCutscene> Optional;
+};
+
 /** Everything a run needs, validated. Subjects, objects, locations and conversations are sorted by Id. */
 USTRUCT(BlueprintType)
 struct KISHISIMULATION_API FSimCase
@@ -466,6 +505,9 @@ struct KISHISIMULATION_API FSimCase
 	TArray<FSimProfileTrait> ProfileTraits;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FSimEvidence> Evidence;
+	/** The moments of the story, in time order. Empty: the case runs without stopping. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimBeat> Beats;
 
 	/** Finds an item by Id in one of the arrays above, or null. */
 	template <typename T>

@@ -171,6 +171,7 @@ public:
 	TArray<FName> GetLockedOutcomes(FName Conversation) const;
 
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
+	/** The conversations open now, without one the player has just finished, which closes at the next step. */
 	TArray<FName> GetOpenConversations() const;
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	FName GetFocusedConversation() const { return Focused; }

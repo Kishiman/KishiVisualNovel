@@ -88,6 +88,7 @@ namespace
 		void WriteConversations();
 		void WritePlans();
 		void WriteScenes();
+		void WriteMoments();
 
 		// Why something happens, traced back to what the player does. Things that happen by themselves are left out.
 		FCondition WhyStarted(const FSimSubject &Subject, int32 Objective);
@@ -120,6 +121,8 @@ namespace
 		/** What happens if nobody interferes. */
 		TArray<FName> UntouchedFlags;
 		FName UntouchedEnding;
+		/** When each conversation first opens if nobody interferes. */
+		TMap<FName, int32> UntouchedOpens;
 		/** The objectives being traced, so that circular causes end. */
 		TArray<const FSimObjective *> Tracing;
 	};
@@ -133,6 +136,13 @@ namespace
 		}
 		UntouchedFlags = Session.GetFlags();
 		UntouchedEnding = Session.GetEnding();
+		for (const FSimEvent &Event : Session.GetLog())
+		{
+			if (Event.Type == ESimEventType::ConversationOpened && !UntouchedOpens.Contains(Event.Id))
+			{
+				UntouchedOpens.Add(Event.Id, Event.Time);
+			}
+		}
 
 		Add(FString::Printf(TEXT("# %s: guide to the rules\n"), *Case.Label));
 		Add(TEXT("Generated from the JSON files in this folder by `Tools\\Guide.ps1`. Don't edit it: change the JSON and run that again.\n"));
@@ -153,6 +163,7 @@ namespace
 		WriteConversations();
 		WritePlans();
 		WriteScenes();
+		WriteMoments();
 		return Text.TrimEnd() + TEXT("\n");
 	}
 
@@ -183,6 +194,36 @@ namespace
 		for (const FSimRoute &Route : Case.Routes)
 		{
 			Add(FString::Printf(TEXT("ROUTE %s: \"%s\", %d s%s"), *Route.Id.ToString(), *Route.Label, Route.Seconds, Route.bLoop ? TEXT(" for each round") : TEXT("")));
+		}
+		EndSection();
+	}
+
+	void FGuideWriter::WriteMoments()
+	{
+		if (Case.Beats.Num() == 0)
+		{
+			return;
+		}
+		BeginSection(TEXT("Moments"), TEXT("The clock stops at each moment, and the player looks around until they move on. Each cutscene plays its conversations as they open. The time after a conversation is when it opens if nobody interferes."));
+		const auto AddCutscene = [&](const TCHAR *Kind, const FSimCutscene &Cutscene) {
+			Add(FString::Printf(TEXT("  %s %s: \"%s\""), Kind, *Cutscene.Id.ToString(), *Cutscene.Label));
+			for (const FName Conversation : Cutscene.Conversations)
+			{
+				const int32 *Opens = UntouchedOpens.Find(Conversation);
+				Add(FString::Printf(TEXT("    %s, %s"), *Conversation.ToString(), Opens ? *Moment(*Opens) : TEXT("only if something makes it open")));
+			}
+		};
+		for (const FSimBeat &Beat : Case.Beats)
+		{
+			Add(FString::Printf(TEXT("MOMENT %s at %s: \"%s\""), *Beat.Id.ToString(), *Moment(Beat.Time), *Beat.Label));
+			for (const FSimCutscene &Cutscene : Beat.Optional)
+			{
+				AddCutscene(TEXT("OPTIONAL"), Cutscene);
+			}
+			if (!Beat.Required.Id.IsNone())
+			{
+				AddCutscene(TEXT("THEN"), Beat.Required);
+			}
 		}
 		EndSection();
 	}

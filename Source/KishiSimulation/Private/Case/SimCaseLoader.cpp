@@ -277,6 +277,10 @@ namespace
 			}
 			CheckProfiling();
 			CheckBeliefs();
+			if (IFileManager::Get().FileExists(*(Folder / TEXT("Beats.json"))))
+			{
+				ReadBeats(File(TEXT("Beats.json")));
+			}
 		}
 
 	private:
@@ -657,6 +661,67 @@ namespace
 				CheckItem(Item, TEXT("route"), Case.Routes, Vehicle.Route);
 				CheckNewId(Item, Case.Vehicles, Vehicle.Id);
 				Case.Vehicles.Add(Vehicle);
+			}
+		}
+
+		void ReadBeats(const FJsonView &View)
+		{
+			View.Allow({TEXT("beats")});
+			TSet<FName> Played; // A conversation belongs to one cutscene.
+			const auto ReadCutscene = [&](const FJsonView &Item, FSimCutscene &Cutscene) {
+				Item.Allow({TEXT("id"), TEXT("label"), TEXT("conversations")});
+				Cutscene.Id = Item.Name(TEXT("id"), true);
+				Cutscene.Label = Item.String(TEXT("label"), true);
+				Cutscene.Conversations = Item.Names(TEXT("conversations"), true);
+				for (const FName Conversation : Cutscene.Conversations)
+				{
+					CheckId(Item, TEXT("conversation"), Conversation, KnownConversations);
+					if (Played.Contains(Conversation))
+					{
+						Item.Error(FString::Printf(TEXT("the conversation \"%s\" is already in another cutscene"), *Conversation.ToString()));
+					}
+					Played.Add(Conversation);
+				}
+			};
+			TSet<FName> Cutscenes;
+			for (const FJsonView &Item : View.Children(TEXT("beats"), true))
+			{
+				Item.Allow({TEXT("id"), TEXT("label"), TEXT("at"), TEXT("transition"), TEXT("required"), TEXT("optional")});
+				FSimBeat Beat;
+				Beat.Id = Item.Name(TEXT("id"), true);
+				Beat.Label = Item.String(TEXT("label"), true);
+				Beat.Time = Item.Time(TEXT("at"), true);
+				Beat.Transition = Item.String(TEXT("transition"));
+				if (Case.Beats.Num() > 0 && Beat.Time <= Case.Beats.Last().Time)
+				{
+					Item.Error(TEXT("\"at\" must be later than the moment before"));
+				}
+				if (Item.Has(TEXT("required")))
+				{
+					ReadCutscene(Item.Child(TEXT("required")), Beat.Required);
+				}
+				for (const FJsonView &Optional : Item.Children(TEXT("optional")))
+				{
+					ReadCutscene(Optional, Beat.Optional.AddDefaulted_GetRef());
+				}
+				for (const FSimCutscene *Cutscene : {&Beat.Required})
+				{
+					if (!Cutscene->Id.IsNone() && Cutscenes.Contains(Cutscene->Id))
+					{
+						Item.Error(FString::Printf(TEXT("there is already a cutscene \"%s\""), *Cutscene->Id.ToString()));
+					}
+					Cutscenes.Add(Cutscene->Id);
+				}
+				for (const FSimCutscene &Cutscene : Beat.Optional)
+				{
+					if (Cutscenes.Contains(Cutscene.Id))
+					{
+						Item.Error(FString::Printf(TEXT("there is already a cutscene \"%s\""), *Cutscene.Id.ToString()));
+					}
+					Cutscenes.Add(Cutscene.Id);
+				}
+				CheckNewId(Item, Case.Beats, Beat.Id);
+				Case.Beats.Add(Beat);
 			}
 		}
 

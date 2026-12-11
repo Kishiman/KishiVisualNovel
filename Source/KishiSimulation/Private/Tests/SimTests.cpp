@@ -153,6 +153,28 @@ bool FSimValidationTest::RunTest(const FString &)
 	ExpectError(TEXT("Subjects/guard.json"), TEXT(",`bold`:0.5"), TEXT(""), TEXT("the trait \"bold\" is missing"));
 	ExpectError(TEXT("Subjects/guard.json"), TEXT("`bold`:0.5"), TEXT("`bold`:0.5,`tall`:0.5"), TEXT("\"tall\" is not one of the traits"));
 
+	// Moments: in time order, and each conversation in one cutscene.
+	TMap<FString, FString> WithBeats = Valid;
+	WithBeats.Add(TEXT("Beats.json"), TEXT("{`beats`:[{`id`:`start`,`label`:`Start`,`at`:`00:00:00`},")
+		TEXT("{`id`:`gate`,`label`:`At the gate`,`at`:`00:00:10`,`transition`:`Later.`,")
+		TEXT("`required`:{`id`:`ask`,`label`:`Ask`,`conversations`:[`at_the_gate`]}}]}"));
+	Errors.Reset();
+	TestTrue(TEXT("the case with moments loads"), LoadFiles(WithBeats, Case, Errors));
+	TestEqual(TEXT("two moments"), Case.Beats.Num(), 2);
+	TestEqual(TEXT("the second at 10 s"), Case.Beats.Num() == 2 ? Case.Beats[1].Time : 0, 10);
+	const auto ExpectBeatError = [&](const TCHAR *Old, const TCHAR *New, const TCHAR *Expected) {
+		TMap<FString, FString> Files = WithBeats;
+		Files[TEXT("Beats.json")] = Files[TEXT("Beats.json")].Replace(Old, New, ESearchCase::CaseSensitive);
+		TArray<FString> Found;
+		TestFalse(FString::Printf(TEXT("fails: %s"), Expected), LoadFiles(Files, Case, Found));
+		const bool bReported = Found.ContainsByPredicate([&](const FString &Error) { return Error.StartsWith(TEXT("Beats.json")) && Error.Contains(Expected); });
+		TestTrue(FString::Printf(TEXT("reports \"%s\" among: %s"), Expected, *FString::Join(Found, TEXT(" / "))), bReported);
+	};
+	ExpectBeatError(TEXT("`00:00:10`"), TEXT("`00:00:00`"), TEXT("later than the moment before"));
+	ExpectBeatError(TEXT("[`at_the_gate`]"), TEXT("[`at_the_door`]"), TEXT("at_the_door"));
+	ExpectBeatError(TEXT("[`at_the_gate`]}"), TEXT("[`at_the_gate`]},`optional`:[{`id`:`again`,`label`:`Again`,`conversations`:[`at_the_gate`]}]"), TEXT("already in another cutscene"));
+	ExpectBeatError(TEXT("`id`:`ask`"), TEXT("`id`:`ask`,`scene`:`yard`"), TEXT("unknown field"));
+
 	TMap<FString, FString> NoRoute = Valid;
 	NoRoute[TEXT("Locations/yard.json")] = TEXT("{`id`:`yard`}");
 	Errors.Reset();
