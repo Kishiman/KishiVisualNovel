@@ -204,7 +204,18 @@ namespace
 		{
 			return;
 		}
-		BeginSection(TEXT("Moments"), TEXT("The clock stops at each moment, and the player looks around until they move on. Each cutscene plays its conversations as they open. The time after a conversation is when it opens if nobody interferes. A prompt stops the cutscene so the player can plant an idea in someone."));
+		BeginSection(TEXT("Moments"), TEXT("The clock stops at each moment, and the player looks around until they move on. Each cutscene plays its conversations as they open. The time after a conversation is when it opens if nobody interferes. A prompt stops the cutscene so the player can plant an idea in someone. A LOOK is what the player hears on looking closely at someone or something: the case's looks hold at every moment that has no look of its own at it."));
+		const auto AddLooks = [&](const TCHAR *Indent, const TArray<FSimLook> &Looks) {
+			for (const FSimLook &Look : Looks)
+			{
+				Add(FString::Printf(TEXT("%sLOOK AT %s, %s (%s): \"%s\""), Indent, *Look.Of.ToString(), Look.By.IsNone() ? TEXT("narrator") : *Look.By.ToString(), *Look.Source, *Look.Text));
+			}
+		};
+		if (Case.Crowds.Num() > 0)
+		{
+			Add(TEXT("CROWDS ") + FString::JoinBy(Case.Crowds, TEXT(", "), [](FName Crowd) { return Crowd.ToString(); }));
+		}
+		AddLooks(TEXT(""), Case.Looks);
 		const auto AddCutscene = [&](const TCHAR *Kind, const FSimCutscene &Cutscene) {
 			Add(FString::Printf(TEXT("  %s %s: \"%s\""), Kind, *Cutscene.Id.ToString(), *Cutscene.Label));
 			for (const FName Conversation : Cutscene.Conversations)
@@ -229,6 +240,7 @@ namespace
 			{
 				AddCutscene(TEXT("THEN"), Beat.Required);
 			}
+			AddLooks(TEXT("  "), Beat.Looks);
 		}
 		EndSection();
 	}

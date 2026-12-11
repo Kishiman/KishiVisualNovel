@@ -703,9 +703,38 @@ namespace
 			}
 		}
 
+		void ReadLooks(const FJsonView &View, TArray<FSimLook> &Looks)
+		{
+			for (const FJsonView &Item : View.Children(TEXT("looks")))
+			{
+				Item.Allow({TEXT("of"), TEXT("by"), TEXT("text"), TEXT("source")});
+				FSimLook Look;
+				Look.Of = Item.Name(TEXT("of"), true);
+				const FName By = Item.Name(TEXT("by"), true);
+				Look.By = By == TEXT("narrator") ? NAME_None : By;
+				Look.Text = Item.String(TEXT("text"), true);
+				Look.Source = Item.String(TEXT("source"), true);
+				if (!FSimCase::Find(Case.Subjects, Look.Of) && !FSimCase::Find(Case.Objects, Look.Of) && !Case.Crowds.Contains(Look.Of))
+				{
+					Item.Error(FString::Printf(TEXT("\"of\": there is no subject, object or crowd \"%s\""), *Look.Of.ToString()));
+				}
+				if (!Look.By.IsNone() && !FSimCase::Find(Case.Subjects, Look.By))
+				{
+					Item.Error(FString::Printf(TEXT("\"by\": \"%s\" is neither the narrator nor a subject"), *By.ToString()));
+				}
+				if (Looks.ContainsByPredicate([&](const FSimLook &Other) { return Other.Of == Look.Of; }))
+				{
+					Item.Error(FString::Printf(TEXT("there is already a look at \"%s\" here"), *Look.Of.ToString()));
+				}
+				Looks.Add(Look);
+			}
+		}
+
 		void ReadBeats(const FJsonView &View)
 		{
-			View.Allow({TEXT("beats")});
+			View.Allow({TEXT("beats"), TEXT("crowds"), TEXT("looks")});
+			Case.Crowds = View.Names(TEXT("crowds"));
+			ReadLooks(View, Case.Looks);
 			TSet<FName> Played; // A conversation belongs to one cutscene.
 			const auto ReadCutscene = [&](const FJsonView &Item, FSimCutscene &Cutscene) {
 				Item.Allow({TEXT("id"), TEXT("label"), TEXT("conversations"), TEXT("prompts")});
@@ -729,7 +758,7 @@ namespace
 			TSet<FName> Cutscenes;
 			for (const FJsonView &Item : View.Children(TEXT("beats"), true))
 			{
-				Item.Allow({TEXT("id"), TEXT("label"), TEXT("at"), TEXT("transition"), TEXT("required"), TEXT("optional")});
+				Item.Allow({TEXT("id"), TEXT("label"), TEXT("at"), TEXT("transition"), TEXT("required"), TEXT("optional"), TEXT("looks")});
 				FSimBeat Beat;
 				Beat.Id = Item.Name(TEXT("id"), true);
 				Beat.Label = Item.String(TEXT("label"), true);
@@ -747,6 +776,7 @@ namespace
 				{
 					ReadCutscene(Optional, Beat.Optional.AddDefaulted_GetRef());
 				}
+				ReadLooks(Item, Beat.Looks);
 				for (const FSimCutscene *Cutscene : {&Beat.Required})
 				{
 					if (!Cutscene->Id.IsNone() && Cutscenes.Contains(Cutscene->Id))

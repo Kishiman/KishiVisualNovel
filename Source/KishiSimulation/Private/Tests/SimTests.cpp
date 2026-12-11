@@ -177,6 +177,23 @@ bool FSimValidationTest::RunTest(const FString &)
 	ExpectBeatError(TEXT("[`at_the_gate`]}"), TEXT("[`at_the_gate`],`prompts`:[{`subject`:`guard`,`label`:`Now`}]}"), TEXT("exactly one of"));
 	ExpectBeatError(TEXT("[`at_the_gate`]}"), TEXT("[`at_the_gate`],`prompts`:[{`subject`:`guard`,`after`:`elsewhere`,`label`:`Now`}]}"), TEXT("not a conversation of this cutscene"));
 	ExpectBeatError(TEXT("[`at_the_gate`]}"), TEXT("[`at_the_gate`],`prompts`:[{`subject`:`guard`,`during`:`dream`,`label`:`Now`}]}"), TEXT("no objective \"dream\""));
+	// Looks: at a subject, an object or a crowd, by the narrator or a subject, with a source.
+	const TCHAR *Look = TEXT("{`beats`:[{`id`:`start`");
+	ExpectBeatError(Look, TEXT("{`looks`:[{`of`:`ghost`,`by`:`narrator`,`text`:`A ghost.`,`source`:`assumed`}],`beats`:[{`id`:`start`"), TEXT("no subject, object or crowd \"ghost\""));
+	ExpectBeatError(Look, TEXT("{`looks`:[{`of`:`guard`,`by`:`stranger`,`text`:`Hm.`,`source`:`assumed`}],`beats`:[{`id`:`start`"), TEXT("neither the narrator nor a subject"));
+	ExpectBeatError(Look, TEXT("{`looks`:[{`of`:`guard`,`by`:`narrator`,`text`:`A guard.`}],`beats`:[{`id`:`start`"), TEXT("source"));
+	ExpectBeatError(Look, TEXT("{`looks`:[{`of`:`guard`,`by`:`narrator`,`text`:`A.`,`source`:`assumed`},{`of`:`guard`,`by`:`guard`,`text`:`B.`,`source`:`assumed`}],`beats`:[{`id`:`start`"), TEXT("already a look at \"guard\""));
+	{
+		TMap<FString, FString> Files = WithBeats;
+		Files[TEXT("Beats.json")] = Files[TEXT("Beats.json")].Replace(Look, TEXT("{`crowds`:[`visitors`],`looks`:[{`of`:`visitors`,`by`:`narrator`,`text`:`People.`,`source`:`assumed`},{`of`:`guard`,`by`:`narrator`,`text`:`A guard.`,`source`:`assumed`}],`beats`:[{`id`:`start`,`looks`:[{`of`:`guard`,`by`:`guard`,`text`:`Move along.`,`source`:`assumed`}]"), ESearchCase::CaseSensitive);
+		Errors.Reset();
+		TestTrue(FString::Printf(TEXT("the case with looks loads: %s"), *FString::Join(Errors, TEXT(" / "))), LoadFiles(Files, Case, Errors));
+		const FSimLook *AtStart = Case.FindLook(0, TEXT("guard"));
+		const FSimLook *AtGate = Case.FindLook(1, TEXT("guard"));
+		TestEqual(TEXT("the moment's own look"), AtStart ? AtStart->Text : FString(), FString(TEXT("Move along.")));
+		TestEqual(TEXT("the case's look elsewhere"), AtGate ? AtGate->Text : FString(), FString(TEXT("A guard.")));
+		TestTrue(TEXT("a look at the crowd, by the narrator"), Case.FindLook(1, TEXT("visitors")) && Case.FindLook(1, TEXT("visitors"))->By.IsNone());
+	}
 
 	TMap<FString, FString> NoRoute = Valid;
 	NoRoute[TEXT("Locations/yard.json")] = TEXT("{`id`:`yard`}");
