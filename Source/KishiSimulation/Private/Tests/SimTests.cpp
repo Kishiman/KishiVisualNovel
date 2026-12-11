@@ -174,6 +174,9 @@ bool FSimValidationTest::RunTest(const FString &)
 	ExpectBeatError(TEXT("[`at_the_gate`]"), TEXT("[`at_the_door`]"), TEXT("at_the_door"));
 	ExpectBeatError(TEXT("[`at_the_gate`]}"), TEXT("[`at_the_gate`]},`optional`:[{`id`:`again`,`label`:`Again`,`conversations`:[`at_the_gate`]}]"), TEXT("already in another cutscene"));
 	ExpectBeatError(TEXT("`id`:`ask`"), TEXT("`id`:`ask`,`scene`:`yard`"), TEXT("unknown field"));
+	ExpectBeatError(TEXT("[`at_the_gate`]}"), TEXT("[`at_the_gate`],`prompts`:[{`subject`:`guard`,`label`:`Now`}]}"), TEXT("exactly one of"));
+	ExpectBeatError(TEXT("[`at_the_gate`]}"), TEXT("[`at_the_gate`],`prompts`:[{`subject`:`guard`,`after`:`elsewhere`,`label`:`Now`}]}"), TEXT("not a conversation of this cutscene"));
+	ExpectBeatError(TEXT("[`at_the_gate`]}"), TEXT("[`at_the_gate`],`prompts`:[{`subject`:`guard`,`during`:`dream`,`label`:`Now`}]}"), TEXT("no objective \"dream\""));
 
 	TMap<FString, FString> NoRoute = Valid;
 	NoRoute[TEXT("Locations/yard.json")] = TEXT("{`id`:`yard`}");

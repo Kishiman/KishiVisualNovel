@@ -204,13 +204,18 @@ namespace
 		{
 			return;
 		}
-		BeginSection(TEXT("Moments"), TEXT("The clock stops at each moment, and the player looks around until they move on. Each cutscene plays its conversations as they open. The time after a conversation is when it opens if nobody interferes."));
+		BeginSection(TEXT("Moments"), TEXT("The clock stops at each moment, and the player looks around until they move on. Each cutscene plays its conversations as they open. The time after a conversation is when it opens if nobody interferes. A prompt stops the cutscene so the player can plant an idea in someone."));
 		const auto AddCutscene = [&](const TCHAR *Kind, const FSimCutscene &Cutscene) {
 			Add(FString::Printf(TEXT("  %s %s: \"%s\""), Kind, *Cutscene.Id.ToString(), *Cutscene.Label));
 			for (const FName Conversation : Cutscene.Conversations)
 			{
 				const int32 *Opens = UntouchedOpens.Find(Conversation);
 				Add(FString::Printf(TEXT("    %s, %s"), *Conversation.ToString(), Opens ? *Moment(*Opens) : TEXT("only if something makes it open")));
+			}
+			for (const FSimPrompt &Prompt : Cutscene.Prompts)
+			{
+				const FString When = Prompt.During.IsNone() ? TEXT("after ") + Prompt.After.ToString() : TEXT("during ") + Prompt.During.ToString();
+				Add(FString::Printf(TEXT("    PROMPT \"%s\": an idea for %s, %s"), *Prompt.Label, *Prompt.Subject.ToString(), *When));
 			}
 		};
 		for (const FSimBeat &Beat : Case.Beats)

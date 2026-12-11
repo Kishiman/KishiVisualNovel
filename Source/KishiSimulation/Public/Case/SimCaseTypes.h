@@ -426,6 +426,26 @@ struct KISHISIMULATION_API FSimVehicle
 	FName Route;
 };
 
+/** A point in a cutscene where the scene stops for a moment so the player can plant an idea in someone. */
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimPrompt
+{
+	GENERATED_BODY()
+
+	/** Who the idea goes to. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Subject;
+	/** It opens while the subject does this objective. None if After is set. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName During;
+	/** It opens when this conversation closes. None if During is set. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName After;
+	/** What happens on screen then, such as "As he straps on the parachute". */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
+};
+
 /** Conversations that play as one cutscene, each as it opens. */
 USTRUCT(BlueprintType)
 struct KISHISIMULATION_API FSimCutscene
@@ -439,6 +459,9 @@ struct KISHISIMULATION_API FSimCutscene
 	/** In the order they usually open. Some may never open, such as one that only follows a planted idea. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FName> Conversations;
+	/** Each opens at most once each time the cutscene plays. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimPrompt> Prompts;
 };
 
 /** A moment of the story: the clock stops there so the player can look around, until they move on. */

@@ -664,15 +664,58 @@ namespace
 			}
 		}
 
+		void ReadPrompt(const FJsonView &View, FSimCutscene &Cutscene)
+		{
+			View.Allow({TEXT("subject"), TEXT("during"), TEXT("after"), TEXT("label")});
+			FSimPrompt &Prompt = Cutscene.Prompts.AddDefaulted_GetRef();
+			Prompt.Subject = View.Name(TEXT("subject"), true);
+			Prompt.During = View.Name(TEXT("during"));
+			Prompt.After = View.Name(TEXT("after"));
+			Prompt.Label = View.String(TEXT("label"), true);
+			if (Prompt.During.IsNone() == Prompt.After.IsNone())
+			{
+				View.Error(TEXT("a prompt needs exactly one of \"during\" and \"after\""));
+				return;
+			}
+			if (!Prompt.After.IsNone() && !Cutscene.Conversations.Contains(Prompt.After))
+			{
+				View.Error(FString::Printf(TEXT("\"after\": \"%s\" is not a conversation of this cutscene"), *Prompt.After.ToString()));
+			}
+			const FSimSubject *Subject = FSimCase::Find(Case.Subjects, Prompt.Subject);
+			if (!Subject)
+			{
+				View.Error(FString::Printf(TEXT("there is no subject \"%s\""), *Prompt.Subject.ToString()));
+				return;
+			}
+			const int32 Objective = Prompt.During.IsNone() ? INDEX_NONE : Subject->Objectives.IndexOfByPredicate([&](const FSimObjective &Candidate) { return Candidate.Id == Prompt.During; });
+			if (!Prompt.During.IsNone() && Objective == INDEX_NONE)
+			{
+				View.Error(FString::Printf(TEXT("%s has no objective \"%s\""), *Prompt.Subject.ToString(), *Prompt.During.ToString()));
+				return;
+			}
+			// An idea has to be able to do something then.
+			const bool bTakesIdeas = Subject->Interruptions.ContainsByPredicate([&](const FSimInterruption &Rule) {
+				return Rule.Source == ESimInterruptionSource::Inject && (Rule.Owner == INDEX_NONE || Objective == INDEX_NONE || Rule.Owner == Objective);
+			});
+			if (!bTakesIdeas)
+			{
+				View.Error(FString::Printf(TEXT("no idea can change what %s does then"), *Prompt.Subject.ToString()));
+			}
+		}
+
 		void ReadBeats(const FJsonView &View)
 		{
 			View.Allow({TEXT("beats")});
 			TSet<FName> Played; // A conversation belongs to one cutscene.
 			const auto ReadCutscene = [&](const FJsonView &Item, FSimCutscene &Cutscene) {
-				Item.Allow({TEXT("id"), TEXT("label"), TEXT("conversations")});
+				Item.Allow({TEXT("id"), TEXT("label"), TEXT("conversations"), TEXT("prompts")});
 				Cutscene.Id = Item.Name(TEXT("id"), true);
 				Cutscene.Label = Item.String(TEXT("label"), true);
 				Cutscene.Conversations = Item.Names(TEXT("conversations"), true);
+				for (const FJsonView &Child : Item.Children(TEXT("prompts")))
+				{
+					ReadPrompt(Child, Cutscene);
+				}
 				for (const FName Conversation : Cutscene.Conversations)
 				{
 					CheckId(Item, TEXT("conversation"), Conversation, KnownConversations);
