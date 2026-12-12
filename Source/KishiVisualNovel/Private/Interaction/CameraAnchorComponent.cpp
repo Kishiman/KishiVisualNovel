@@ -33,13 +33,16 @@ void UCameraAnchorComponent::Activate(bool bReset)
   if (!PC)
     return;
   SetComponentTickEnabled(true);
-  int32 SizeX, SizeY;
-  PC->GetViewportSize(SizeX, SizeY);
-  PC->SetMouseLocation(SizeX / 2, SizeY / 2);
+  if (bManagesCursor)
+  {
+    int32 SizeX, SizeY;
+    PC->GetViewportSize(SizeX, SizeY);
+    PC->SetMouseLocation(SizeX / 2, SizeY / 2);
 
-  // Enable cursor for camera rotation logic
-  PC->bShowMouseCursor = true;
-  PC->SetInputMode(FInputModeGameAndUI());
+    // Enable cursor for camera rotation logic
+    PC->bShowMouseCursor = true;
+    PC->SetInputMode(FInputModeGameAndUI());
+  }
 
   // Store initial rotation
   InitialRotation = ControlledCamera->GetRelativeRotation();
@@ -49,7 +52,7 @@ void UCameraAnchorComponent::Activate(bool bReset)
 
 void UCameraAnchorComponent::Deactivate()
 {
-  if (bIsAnchored)
+  if (bIsAnchored && bManagesCursor)
   {
     APlayerController *PC = UGameplayStatics::GetPlayerController(this, 0);
     if (PC)
@@ -80,7 +83,8 @@ void UCameraAnchorComponent::TickComponent(float DeltaTime, ELevelTick TickType,
   PC->GetViewportSize(ViewX, ViewY);
 
   float MouseX, MouseY;
-  PC->GetMousePosition(MouseX, MouseY);
+  if (!PC->GetMousePosition(MouseX, MouseY))
+    return; // The cursor is outside the window.
 
   FRotator Rot = ControlledCamera->GetRelativeRotation();
 
@@ -118,7 +122,7 @@ void UCameraAnchorComponent::TickComponent(float DeltaTime, ELevelTick TickType,
   float ClampedX = FMath::Clamp(MouseX, MinX, MaxX);
   float ClampedY = FMath::Clamp(MouseY, MinY, MaxY);
 
-  if (ClampedX != MouseX || ClampedY != MouseY)
+  if (bManagesCursor && (ClampedX != MouseX || ClampedY != MouseY))
   {
     PC->SetMouseLocation(ClampedX, ClampedY);
   }

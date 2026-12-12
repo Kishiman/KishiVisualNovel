@@ -37,6 +37,10 @@ public:
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraAnchor")
   float MaxPitch = 20.f;
 
+  /** Centre, show and hide the cursor with the anchor. Off: the owner shows its own cursor, and the anchor only turns the view. */
+  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraAnchor")
+  bool bManagesCursor = true;
+
   UCameraAnchorComponent();
 
   virtual void BeginPlay() override;
