@@ -513,15 +513,19 @@ void USimSession::UpdateObjectStates()
 	}
 }
 
-void USimSession::CheckEndings()
+bool USimSession::IsWorld(const FSimFormula &When) const
 {
-	const auto Lookup = [this](const FSimComparison &Comparison, TArray<FString> &OutValues) {
+	return !When.IsSet() || When.Evaluate([this](const FSimComparison &Comparison, TArray<FString> &OutValues) {
 		OutValues.Add(Environment.FindRef(Comparison.Attribute));
 		return true;
-	};
+	});
+}
+
+void USimSession::CheckEndings()
+{
 	for (const FSimEnding &Candidate : Case.Endings)
 	{
-		if (Candidate.When.IsSet() ? Candidate.When.Evaluate(Lookup) : Clock >= Case.EndTime)
+		if (Candidate.When.IsSet() ? IsWorld(Candidate.When) : Clock >= Case.EndTime)
 		{
 			Ending = Candidate.Id;
 			AddEvent(ESimEventType::CaseEnded, NAME_None, Ending);

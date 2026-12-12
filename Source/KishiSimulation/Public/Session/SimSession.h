@@ -189,6 +189,8 @@ public:
 	const FSimCase &GetCase() const { return Case; }
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	const TArray<FSimEvent> &GetLog() const { return Log; }
+	/** Whether a formula about the world state is true now. An unset one is. */
+	bool IsWorld(const FSimFormula &When) const;
 	/** The profiling flags raised in this run, in order. */
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	const TArray<FName> &GetFlags() const { return Flags; }

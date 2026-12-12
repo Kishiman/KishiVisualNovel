@@ -758,11 +758,12 @@ namespace
 			TSet<FName> Cutscenes;
 			for (const FJsonView &Item : View.Children(TEXT("beats"), true))
 			{
-				Item.Allow({TEXT("id"), TEXT("label"), TEXT("at"), TEXT("transition"), TEXT("required"), TEXT("optional"), TEXT("looks")});
+				Item.Allow({TEXT("id"), TEXT("label"), TEXT("at"), TEXT("when"), TEXT("transition"), TEXT("required"), TEXT("optional"), TEXT("looks")});
 				FSimBeat Beat;
 				Beat.Id = Item.Name(TEXT("id"), true);
 				Beat.Label = Item.String(TEXT("label"), true);
 				Beat.Time = Item.Time(TEXT("at"), true);
+				Beat.When = Formula(Item, TEXT("when"), EFormulaScope::World, NAME_None, false);
 				Beat.Transition = Item.String(TEXT("transition"));
 				if (Case.Beats.Num() > 0 && Beat.Time <= Case.Beats.Last().Time)
 				{

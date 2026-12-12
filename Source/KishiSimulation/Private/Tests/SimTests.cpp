@@ -171,6 +171,7 @@ bool FSimValidationTest::RunTest(const FString &)
 		TestTrue(FString::Printf(TEXT("reports \"%s\" among: %s"), Expected, *FString::Join(Found, TEXT(" / "))), bReported);
 	};
 	ExpectBeatError(TEXT("`00:00:10`"), TEXT("`00:00:00`"), TEXT("later than the moment before"));
+	ExpectBeatError(TEXT("`at`:`00:00:10`"), TEXT("`at`:`00:00:10`,`when`:`environment['nothing'] == 'true'`"), TEXT("no \"nothing\""));
 	ExpectBeatError(TEXT("[`at_the_gate`]"), TEXT("[`at_the_door`]"), TEXT("at_the_door"));
 	ExpectBeatError(TEXT("[`at_the_gate`]}"), TEXT("[`at_the_gate`]},`optional`:[{`id`:`again`,`label`:`Again`,`conversations`:[`at_the_gate`]}]"), TEXT("already in another cutscene"));
 	ExpectBeatError(TEXT("`id`:`ask`"), TEXT("`id`:`ask`,`scene`:`yard`"), TEXT("unknown field"));

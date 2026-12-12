@@ -232,6 +232,10 @@ namespace
 		for (const FSimBeat &Beat : Case.Beats)
 		{
 			Add(FString::Printf(TEXT("MOMENT %s at %s: \"%s\""), *Beat.Id.ToString(), *Moment(Beat.Time), *Beat.Label));
+			if (Beat.When.IsSet())
+			{
+				AddCondition(WhyTrue(Beat.When, NAME_None));
+			}
 			for (const FSimCutscene &Cutscene : Beat.Optional)
 			{
 				AddCutscene(TEXT("OPTIONAL"), Cutscene);

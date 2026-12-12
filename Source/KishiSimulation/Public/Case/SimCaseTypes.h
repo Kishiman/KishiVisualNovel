@@ -496,6 +496,9 @@ struct KISHISIMULATION_API FSimBeat
 	/** When the clock stops, in seconds after the start. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	int32 Time = 0;
+	/** Only a moment of the run while the world is like this. Unset: always. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FSimFormula When;
 	/** What the narrator says on the way into it. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FString Transition;
