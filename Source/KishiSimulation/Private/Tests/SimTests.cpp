@@ -317,6 +317,36 @@ bool FSimSessionTest::RunTest(const FString &)
 	Session.StartCase(Case);
 	TestFalse(TEXT("an outcome that never opened fails"), Session.Replay({{5, ESimInputType::Finish, NAME_None, TEXT("ask")}}, 10));
 
+	// Edits for debugging change the run at once, and replay like the player's inputs.
+	Session.StartCase(Case);
+	StepTo(Session, 5);
+	const auto Edit = [&Session](ESimInputType Type, FName Subject, FName Id, const FString &Value) {
+		FSimInput Input;
+		Input.Type = Type;
+		Input.Subject = Subject;
+		Input.Id = Id;
+		Input.Value = Value;
+		return Session.Edit(Input);
+	};
+	FSimTrait Calm;
+	TestTrue(TEXT("set a trait"), Edit(ESimInputType::SetTrait, TEXT("guard"), TEXT("calm"), TEXT("0.25")) && Session.GetTrait(TEXT("guard"), TEXT("calm"), Calm));
+	TestEqual(TEXT("the trait is set"), Calm.Value, 0.25f);
+	TestFalse(TEXT("an unknown trait fails"), Edit(ESimInputType::SetTrait, TEXT("guard"), TEXT("height"), TEXT("0.5")));
+	TestTrue(TEXT("set a world value"), Edit(ESimInputType::SetEnvironment, NAME_None, TEXT("edited"), TEXT("yes")));
+	TestEqual(TEXT("the world value is set"), Session.GetEnvironment(TEXT("edited")), FString(TEXT("yes")));
+	TestTrue(TEXT("raise a flag"), Edit(ESimInputType::SetFlag, NAME_None, TEXT("edited_flag"), TEXT("true")) && Session.GetFlags().Contains(TEXT("edited_flag")));
+	TestTrue(TEXT("take a flag back"), Edit(ESimInputType::SetFlag, NAME_None, TEXT("edited_flag"), FString()) && !Session.GetFlags().Contains(TEXT("edited_flag")));
+	TestTrue(TEXT("open a conversation by force"), Edit(ESimInputType::OpenConversation, NAME_None, TEXT("at_the_gate"), FString()) && Session.GetOpenConversations().Contains(TEXT("at_the_gate")));
+	TestFalse(TEXT("not twice"), Edit(ESimInputType::OpenConversation, NAME_None, TEXT("at_the_gate"), FString()));
+	TestTrue(TEXT("finish it by force"), Session.FocusConversation(TEXT("at_the_gate")) && Edit(ESimInputType::ForceFinish, NAME_None, TEXT("ask"), FString()));
+	StepTo(Session, 20);
+	const TArray<FSimEvent> Edited = Session.GetLog();
+	const TArray<FSimInput> Edits = Session.GetInputs();
+	const int32 EditedUntil = Session.GetClock();
+	Session.StartCase(Case);
+	TestTrue(TEXT("edits replay"), Session.Replay(Edits, EditedUntil));
+	TestTrue(TEXT("with the same events"), Algo::CompareByPredicate(Session.GetLog(), Edited, [](const FSimEvent &A, const FSimEvent &B) { return A.ToString() == B.ToString(); }));
+
 	// Speed only changes how many steps run.
 	Session.StartCase(Case);
 	Session.TimeScale = 10.f;

@@ -84,7 +84,21 @@ enum class ESimInputType : uint8
 	/** Focus the conversation Id. */
 	Focus,
 	/** Finish the focused conversation with the outcome Id. */
-	Finish
+	Finish,
+
+	// The rest are for debugging: they change the run directly. See USimSession::Edit.
+	/** Set Subject's trait Id to Value, a number from 0 to 1. */
+	SetTrait,
+	/** Set the environment key Id to Value. */
+	SetEnvironment,
+	/** Make Subject believe that the attribute Id of From is Value. */
+	SetBelief,
+	/** Raise the flag Id, or take it back if Value is empty. */
+	SetFlag,
+	/** Bring everyone to the conversation Id and open it, whatever they were doing. */
+	OpenConversation,
+	/** Finish the focused conversation with the outcome Id, even if it isn't available. */
+	ForceFinish
 };
 
 /** Something the player did that changed the run, at the clock time it happened. Replaying them gives the same run. */
@@ -101,6 +115,11 @@ struct KISHISIMULATION_API FSimInput
 	FName Subject;
 	UPROPERTY(BlueprintReadOnly, Category = "Sim")
 	FName Id;
+	/** Only for debugging inputs. */
+	UPROPERTY(BlueprintReadOnly, Category = "Sim")
+	FName From;
+	UPROPERTY(BlueprintReadOnly, Category = "Sim")
+	FString Value;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FSimEventSignature, const FSimEvent &, Event);
@@ -124,7 +143,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Sim Session")
 	float TimeScale = 1.f;
 
-	/** Start a run from the beginning. EarlierFlags are the flags raised in earlier runs, which move traits. Traits never change during a run. */
+	/** Start a run from the beginning. EarlierFlags are the flags raised in earlier runs, which move traits. Traits never change during a run, except by Edit. */
 	UFUNCTION(BlueprintCallable, Category = "Sim Session", meta = (AutoCreateRefTerm = "EarlierFlags"))
 	void Start(const USimCaseAsset *CaseAsset, const TArray<FName> &EarlierFlags);
 	void StartCase(const FSimCase &InCase, const TArray<FName> &EarlierFlags = TArray<FName>());
@@ -148,6 +167,14 @@ public:
 	/** End the focused conversation with one of its available outcomes, or None for what would have happened without the player. Returns false, and stays focused, if the outcome isn't available. */
 	UFUNCTION(BlueprintCallable, Category = "Sim Session")
 	bool FinishConversation(FName Outcome);
+
+	/**
+	 * For debugging: change the run directly, at once, with one of the debugging inputs. Its Time is ignored. It is kept with the
+	 * player's inputs, so the run still replays. Returns false, and changes nothing, if it names something unknown or the run is over.
+	 */
+	bool Edit(const FSimInput &Input);
+	/** Do what an input says now, whatever its Time is. Returns false if it doesn't fit. */
+	bool Apply(const FSimInput &Input);
 
 	/** What the player did in this run, in order. Save it with the run's EarlierFlags to load the run later. */
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
@@ -324,6 +351,9 @@ private:
 	void CheckEndings();
 
 	void CloseConversation(const FOpenConversation &Open);
+	/** Puts the participants of a conversation in it, and opens it. */
+	void AddConversation(const FSimConversation &Conversation, int32 Opener);
+	bool ForceConversation(FName Conversation);
 	ERuleResult FireRule(int32 SubjectIndex, int32 RuleIndex);
 	void ApplyEffects(const FSimEffects &Effects, FName Source);
 	bool EvaluateForSubject(const FSimFormula &Formula, int32 SubjectIndex) const;

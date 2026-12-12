@@ -463,16 +463,21 @@ void USimSession::OpenConversations()
 		{
 			continue;
 		}
-		for (const FName Participant : Conversation.Participants)
-		{
-			Subjects[FindSubject(Participant)].Conversation = ConversationId;
-		}
-		FOpenConversation &Open = Conversations.AddDefaulted_GetRef();
-		Open.Id = ConversationId;
-		Open.Opener = Index;
-		Open.SecondsLeft = Conversation.OpenSeconds;
-		AddEvent(ESimEventType::ConversationOpened, Conversation.Decides, ConversationId).Seconds = Conversation.OpenSeconds;
+		AddConversation(Conversation, Index);
 	}
+}
+
+void USimSession::AddConversation(const FSimConversation &Conversation, int32 Opener)
+{
+	for (const FName Participant : Conversation.Participants)
+	{
+		Subjects[FindSubject(Participant)].Conversation = Conversation.Id;
+	}
+	FOpenConversation &Open = Conversations.AddDefaulted_GetRef();
+	Open.Id = Conversation.Id;
+	Open.Opener = Opener;
+	Open.SecondsLeft = Conversation.OpenSeconds;
+	AddEvent(ESimEventType::ConversationOpened, Conversation.Decides, Conversation.Id).Seconds = Conversation.OpenSeconds;
 }
 
 void USimSession::UpdateObjectStates()
@@ -672,6 +677,141 @@ bool USimSession::FinishConversation(FName Outcome)
 	return true;
 }
 
+bool USimSession::ForceConversation(FName ConversationId)
+{
+	const FSimConversation *Conversation = FSimCase::Find(Case.Conversations, ConversationId);
+	if (!Conversation || !Focused.IsNone() || GetOpenConversations().Contains(ConversationId))
+	{
+		return false;
+	}
+	for (const FName Participant : Conversation->Participants)
+	{
+		FSubjectState &State = Subjects[FindSubject(Participant)];
+		const FName Other = State.Conversation;
+		if (!Other.IsNone())
+		{
+			// It is dropped without an outcome, and may open again later.
+			Conversations.RemoveAll([Other](const FOpenConversation &Open) { return Open.Id == Other; });
+			for (FSubjectState &Each : Subjects)
+			{
+				Each.Conversation = Each.Conversation == Other ? NAME_None : Each.Conversation;
+			}
+		}
+		State.bRemoved = false;
+		State.MovingTo = NAME_None;
+		if (!Case.IsInside(State.Location, Conversation->Location))
+		{
+			State.Location = Conversation->Location;
+			AddEvent(ESimEventType::Placed, Participant, State.Location);
+		}
+	}
+	const int32 Opener = Case.Subjects.IndexOfByPredicate([ConversationId](const FSimSubject &Subject) {
+		return Subject.Objectives.ContainsByPredicate([ConversationId](const FSimObjective &Objective) { return Objective.OpensConversation == ConversationId; });
+	});
+	AddConversation(*Conversation, Opener != INDEX_NONE ? Opener : FindSubject(Conversation->Decides));
+	return true;
+}
+
+bool USimSession::Edit(const FSimInput &Input)
+{
+	const int32 Subject = FindSubject(Input.Subject);
+	if (!bStarted || !Ending.IsNone())
+	{
+		return false;
+	}
+	const int32 FirstEvent = Log.Num();
+	FSimEffects Effects;
+	switch (Input.Type)
+	{
+	case ESimInputType::SetTrait:
+	{
+		FSimTrait *Trait = Subject != INDEX_NONE ? Subjects[Subject].Traits.Find(Input.Id) : nullptr;
+		if (!Trait || !Input.Value.IsNumeric())
+		{
+			return false;
+		}
+		Trait->Value = FMath::Clamp(FCString::Atof(*Input.Value), 0.f, 1.f);
+		break;
+	}
+	case ESimInputType::SetEnvironment:
+		if (Input.Id.IsNone())
+		{
+			return false;
+		}
+		Effects.Environment.Add(Input.Id, Input.Value);
+		break;
+	case ESimInputType::SetBelief:
+	{
+		if (Subject == INDEX_NONE || Input.Id.IsNone() || Input.From.IsNone())
+		{
+			return false;
+		}
+		FSimBeliefEffect &Belief = Effects.Beliefs.AddDefaulted_GetRef();
+		Belief.Subject = Input.Subject;
+		Belief.Entity = Input.From;
+		Belief.Attributes.Add(Input.Id, Input.Value);
+		break;
+	}
+	case ESimInputType::SetFlag:
+		if (Input.Id.IsNone())
+		{
+			return false;
+		}
+		if (Input.Value.IsEmpty())
+		{
+			Flags.Remove(Input.Id);
+		}
+		else
+		{
+			Effects.Flags.Add(Input.Id);
+		}
+		break;
+	case ESimInputType::OpenConversation:
+		if (!ForceConversation(Input.Id))
+		{
+			return false;
+		}
+		break;
+	case ESimInputType::ForceFinish:
+	{
+		FOpenConversation *Open = Conversations.FindByPredicate([this](const FOpenConversation &Candidate) { return Candidate.Id == Focused; });
+		const FSimConversation *Conversation = FSimCase::Find(Case.Conversations, Focused);
+		if (!Open || !Conversation || !FSimCase::Find(Conversation->Outcomes, Input.Id))
+		{
+			return false;
+		}
+		Open->bFinishedByPlayer = true;
+		Open->ChosenOutcome = Input.Id;
+		Focused = NAME_None;
+		break;
+	}
+	default:
+		return false;
+	}
+	ApplyEffects(Effects, Input.Subject.IsNone() ? Case.Suspect : Input.Subject);
+	UpdateObjectStates();
+	FSimInput Done = Input;
+	Done.Time = Clock;
+	Inputs.Add(Done);
+	BroadcastFrom(FirstEvent);
+	return true;
+}
+
+bool USimSession::Apply(const FSimInput &Input)
+{
+	switch (Input.Type)
+	{
+	case ESimInputType::Inject:
+		return Inject(Input.Subject, Input.Id);
+	case ESimInputType::Focus:
+		return FocusConversation(Input.Id);
+	case ESimInputType::Finish:
+		return FinishConversation(Input.Id);
+	default:
+		return Edit(Input);
+	}
+}
+
 bool USimSession::Replay(const TArray<FSimInput> &InInputs, int32 Until)
 {
 	const TArray<FSimInput> Copy = InInputs; // Applying them adds to Inputs, which may be the same array.
@@ -680,9 +820,7 @@ bool USimSession::Replay(const TArray<FSimInput> &InInputs, int32 Until)
 		while (Clock < Input.Time && Step())
 		{
 		}
-		const bool bApplied = Clock == Input.Time && (Input.Type == ESimInputType::Inject ? Inject(Input.Subject, Input.Id)
-			: Input.Type == ESimInputType::Focus ? FocusConversation(Input.Id) : FinishConversation(Input.Id));
-		if (!bApplied)
+		if (Clock != Input.Time || !Apply(Input))
 		{
 			return false;
 		}
