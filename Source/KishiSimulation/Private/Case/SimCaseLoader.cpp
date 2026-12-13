@@ -703,6 +703,31 @@ namespace
 			}
 		}
 
+		void ReadCrowd(const FJsonView &View)
+		{
+			View.Allow({TEXT("id"), TEXT("states")});
+			FSimCrowd Crowd;
+			Crowd.Id = View.Name(TEXT("id"), true);
+			for (const FJsonView &Item : View.Children(TEXT("states"), true))
+			{
+				Item.Allow({TEXT("id"), TEXT("label"), TEXT("when"), TEXT("line")});
+				FSimCrowdState State;
+				State.Id = Item.Name(TEXT("id"), true);
+				State.Label = Item.String(TEXT("label"), true);
+				State.When = Formula(Item, TEXT("when"), EFormulaScope::World, NAME_None, false);
+				State.Line = Item.String(TEXT("line"), true);
+				CheckNewId(Item, Crowd.States, State.Id);
+				Crowd.States.Add(State);
+			}
+			const int32 Always = Crowd.States.IndexOfByPredicate([](const FSimCrowdState &State) { return !State.When.IsSet(); });
+			if (Crowd.States.Num() > 0 && Always != Crowd.States.Num() - 1)
+			{
+				View.Error(TEXT("the last state, and only that one, has no \"when\": it counts when no other does"));
+			}
+			CheckNewId(View, Case.Crowds, Crowd.Id);
+			Case.Crowds.Add(Crowd);
+		}
+
 		void ReadLooks(const FJsonView &View, TArray<FSimLook> &Looks)
 		{
 			for (const FJsonView &Item : View.Children(TEXT("looks")))
@@ -714,7 +739,7 @@ namespace
 				Look.By = By == TEXT("narrator") ? NAME_None : By;
 				Look.Text = Item.String(TEXT("text"), true);
 				Look.Source = Item.String(TEXT("source"), true);
-				if (!FSimCase::Find(Case.Subjects, Look.Of) && !FSimCase::Find(Case.Objects, Look.Of) && !Case.Crowds.Contains(Look.Of))
+				if (!FSimCase::Find(Case.Subjects, Look.Of) && !FSimCase::Find(Case.Objects, Look.Of) && !FSimCase::Find(Case.Crowds, Look.Of))
 				{
 					Item.Error(FString::Printf(TEXT("\"of\": there is no subject, object or crowd \"%s\""), *Look.Of.ToString()));
 				}
@@ -724,7 +749,7 @@ namespace
 				}
 				if (Looks.ContainsByPredicate([&](const FSimLook &Other) { return Other.Of == Look.Of; }))
 				{
-					Item.Error(FString::Printf(TEXT("there is already a look at \"%s\" here"), *Look.Of.ToString()));
+					Item.Error(FString::Printf(TEXT("there is already a look at \"%s\""), *Look.Of.ToString()));
 				}
 				Looks.Add(Look);
 			}
@@ -733,7 +758,10 @@ namespace
 		void ReadBeats(const FJsonView &View)
 		{
 			View.Allow({TEXT("beats"), TEXT("crowds"), TEXT("looks")});
-			Case.Crowds = View.Names(TEXT("crowds"));
+			for (const FJsonView &Item : View.Children(TEXT("crowds")))
+			{
+				ReadCrowd(Item);
+			}
 			ReadLooks(View, Case.Looks);
 			TSet<FName> Played; // A conversation belongs to one cutscene.
 			const auto ReadCutscene = [&](const FJsonView &Item, FSimCutscene &Cutscene) {
@@ -758,7 +786,7 @@ namespace
 			TSet<FName> Cutscenes;
 			for (const FJsonView &Item : View.Children(TEXT("beats"), true))
 			{
-				Item.Allow({TEXT("id"), TEXT("label"), TEXT("at"), TEXT("when"), TEXT("transition"), TEXT("required"), TEXT("optional"), TEXT("looks")});
+				Item.Allow({TEXT("id"), TEXT("label"), TEXT("at"), TEXT("when"), TEXT("transition"), TEXT("required"), TEXT("optional")});
 				FSimBeat Beat;
 				Beat.Id = Item.Name(TEXT("id"), true);
 				Beat.Label = Item.String(TEXT("label"), true);
@@ -777,7 +805,6 @@ namespace
 				{
 					ReadCutscene(Optional, Beat.Optional.AddDefaulted_GetRef());
 				}
-				ReadLooks(Item, Beat.Looks);
 				for (const FSimCutscene *Cutscene : {&Beat.Required})
 				{
 					if (!Cutscene->Id.IsNone() && Cutscenes.Contains(Cutscene->Id))
@@ -862,8 +889,9 @@ namespace
 			ReadHolder(Possession, Object.HolderSubject, Object.HolderLocation);
 			for (const FJsonView &Item : View.Children(TEXT("states")))
 			{
-				Item.Allow({TEXT("id"), TEXT("when")});
+				Item.Allow({TEXT("id"), TEXT("when"), TEXT("line")});
 				FSimObjectStateRule State;
+				State.Line = Item.String(TEXT("line"));
 				State.Id = Item.Name(TEXT("id"), true);
 				State.When = Formula(Item, TEXT("when"), EFormulaScope::Object, NAME_None, true);
 				CheckNewId(Item, Object.States, State.Id);
@@ -996,11 +1024,12 @@ namespace
 
 		FSimObjective ReadObjective(const FJsonView &View, const FSimSubject &Subject)
 		{
-			View.Allow({TEXT("id"), TEXT("label"), TEXT("reason"), TEXT("location"), TEXT("schedule"), TEXT("completionCondition"), TEXT("opensConversation"), TEXT("terminal"), TEXT("onStart"), TEXT("onResolve"), TEXT("interruptedBy")});
+			View.Allow({TEXT("id"), TEXT("label"), TEXT("reason"), TEXT("thought"), TEXT("location"), TEXT("schedule"), TEXT("completionCondition"), TEXT("opensConversation"), TEXT("terminal"), TEXT("onStart"), TEXT("onResolve"), TEXT("interruptedBy")});
 			FSimObjective Objective;
 			Objective.Id = View.Name(TEXT("id"), true);
 			Objective.Label = View.String(TEXT("label"));
 			Objective.Reason = View.String(TEXT("reason"));
+			Objective.Thought = View.String(TEXT("thought"));
 			Objective.Location = View.Name(TEXT("location"));
 			CheckObjectiveLocation(View, Subject, Objective.Location);
 

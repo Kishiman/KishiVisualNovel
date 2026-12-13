@@ -973,6 +973,12 @@ FName USimSession::GetObjectState(FName Object) const
 	return Index == INDEX_NONE ? NAME_None : Objects[Index].State;
 }
 
+const FSimCrowdState *USimSession::GetCrowdState(FName Crowd) const
+{
+	const FSimCrowd *Found = FSimCase::Find(Case.Crowds, Crowd);
+	return Found ? Found->States.FindByPredicate([this](const FSimCrowdState &State) { return IsWorld(State.When); }) : nullptr;
+}
+
 FName USimSession::GetObjectHolder(FName Object) const
 {
 	const int32 Index = Case.Objects.IndexOfByPredicate([Object](const FSimObject &Candidate) { return Candidate.Id == Object; });

@@ -248,6 +248,8 @@ public:
 	FString GetEnvironment(FName Key) const { return Environment.FindRef(Key); }
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	FName GetObjectState(FName Object) const;
+	/** How a crowd is now, or null if there is no such crowd. */
+	const FSimCrowdState *GetCrowdState(FName Crowd) const;
 	/** The subject or location that has the object. */
 	UFUNCTION(BlueprintPure, Category = "Sim Session")
 	FName GetObjectHolder(FName Object) const;

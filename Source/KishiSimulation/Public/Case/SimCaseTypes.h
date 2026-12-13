@@ -181,6 +181,9 @@ struct KISHISIMULATION_API FSimObjective
 	/** Why the subject does it, for the player to read. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FString Reason;
+	/** A short line the subject thinks while they do it, for the player to hear. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Thought;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FName Location;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
@@ -239,6 +242,9 @@ struct KISHISIMULATION_API FSimObjectStateRule
 	FName Id;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FSimFormula When;
+	/** A short line about the object in this state, for the narrator. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Line;
 };
 
 USTRUCT(BlueprintType)
@@ -446,7 +452,7 @@ struct KISHISIMULATION_API FSimPrompt
 	FString Label;
 };
 
-/** A line about someone or something, for when the player looks closely at it while the clock is stopped. */
+/** Introduces someone or something, for when the player looks closely at it for the first time. After that, what they think or its state says something: FSimObjective::Thought, FSimObjectStateRule::Line and FSimCrowdState::Line. */
 USTRUCT(BlueprintType)
 struct KISHISIMULATION_API FSimLook
 {
@@ -463,6 +469,38 @@ struct KISHISIMULATION_API FSimLook
 	/** Where the line comes from, or "assumed" if no source says it. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	FString Source;
+};
+
+/** How a crowd is while the world is like this. */
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimCrowdState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	/** Such as "getting restless". */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Label;
+	/** Unset: always. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FSimFormula When;
+	/** A short line about them, for the narrator. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FString Line;
+};
+
+/** People who are not subjects, such as the passengers, that the player can look at as one. */
+USTRUCT(BlueprintType)
+struct KISHISIMULATION_API FSimCrowd
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	FName Id;
+	/** The first that fits counts. The last always fits. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
+	TArray<FSimCrowdState> States;
 };
 
 /** Conversations that play as one cutscene, each as it opens. */
@@ -508,9 +546,6 @@ struct KISHISIMULATION_API FSimBeat
 	/** The player may watch these before moving on. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FSimCutscene> Optional;
-	/** Looks for this moment, in place of the case's own. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
-	TArray<FSimLook> Looks;
 };
 
 /** Everything a run needs, validated. Subjects, objects, locations and conversations are sorted by Id. */
@@ -556,19 +591,16 @@ struct KISHISIMULATION_API FSimCase
 	/** The moments of the story, in time order. Empty: the case runs without stopping. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FSimBeat> Beats;
-	/** A look for each thing the player can look at, at any moment that has none of its own. */
+	/** Introduces each thing the player can look at. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
 	TArray<FSimLook> Looks;
-	/** Groups of people who are not subjects, such as the passengers, that the player can look at. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sim")
-	TArray<FName> Crowds;
+	TArray<FSimCrowd> Crowds;
 
-	/** The look at something during a moment, by its index in Beats: the moment's own, else the case's. Null if there is none. */
-	const FSimLook *FindLook(int32 Beat, FName Of) const
+	/** The introduction of a subject, an object or a crowd, or null. */
+	const FSimLook *FindLook(FName Of) const
 	{
-		const auto Matches = [Of](const FSimLook &Look) { return Look.Of == Of; };
-		const FSimLook *Own = Beats.IsValidIndex(Beat) ? Beats[Beat].Looks.FindByPredicate(Matches) : nullptr;
-		return Own ? Own : Looks.FindByPredicate(Matches);
+		return Looks.FindByPredicate([Of](const FSimLook &Look) { return Look.Of == Of; });
 	}
 
 	/** Finds an item by Id in one of the arrays above, or null. */

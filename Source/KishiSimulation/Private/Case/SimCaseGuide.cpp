@@ -204,18 +204,34 @@ namespace
 		{
 			return;
 		}
-		BeginSection(TEXT("Moments"), TEXT("The clock stops at each moment, and the player looks around until they move on. Each cutscene plays its conversations as they open. The time after a conversation is when it opens if nobody interferes. A prompt stops the cutscene so the player can plant an idea in someone. A LOOK is what the player hears on looking closely at someone or something: the case's looks hold at every moment that has no look of its own at it."));
-		const auto AddLooks = [&](const TCHAR *Indent, const TArray<FSimLook> &Looks) {
-			for (const FSimLook &Look : Looks)
-			{
-				Add(FString::Printf(TEXT("%sLOOK AT %s, %s (%s): \"%s\""), Indent, *Look.Of.ToString(), Look.By.IsNone() ? TEXT("narrator") : *Look.By.ToString(), *Look.Source, *Look.Text));
-			}
-		};
-		if (Case.Crowds.Num() > 0)
+		BeginSection(TEXT("Moments"), TEXT("The clock stops at each moment, and the player looks around until they move on. Each cutscene plays its conversations as they open. The time after a conversation is when it opens if nobody interferes. A prompt stops the cutscene so the player can plant an idea in someone. A LOOK is what the player hears on looking closely at someone or something for the first time. After that they hear what a subject thinks, in Plans, or the line of an object's or a crowd's state."));
+		for (const FSimLook &Look : Case.Looks)
 		{
-			Add(TEXT("CROWDS ") + FString::JoinBy(Case.Crowds, TEXT(", "), [](FName Crowd) { return Crowd.ToString(); }));
+			Add(FString::Printf(TEXT("LOOK AT %s, %s (%s): \"%s\""), *Look.Of.ToString(), Look.By.IsNone() ? TEXT("narrator") : *Look.By.ToString(), *Look.Source, *Look.Text));
 		}
-		AddLooks(TEXT(""), Case.Looks);
+		for (const FSimObject &Object : Case.Objects)
+		{
+			if (Object.States.ContainsByPredicate([](const FSimObjectStateRule &State) { return !State.Line.IsEmpty(); }))
+			{
+				Add(TEXT("OBJECT ") + Object.Id.ToString());
+				for (const FSimObjectStateRule &State : Object.States)
+				{
+					Add(FString::Printf(TEXT("  %s: \"%s\""), *State.Id.ToString(), *State.Line));
+				}
+			}
+		}
+		for (const FSimCrowd &Crowd : Case.Crowds)
+		{
+			Add(FString::Printf(TEXT("CROWD %s, the first that fits"), *Crowd.Id.ToString()));
+			for (const FSimCrowdState &State : Crowd.States)
+			{
+				Add(FString::Printf(TEXT("  %s, %s: \"%s\""), *State.Id.ToString(), *State.Label, *State.Line));
+				if (State.When.IsSet())
+				{
+					AddCondition(WhyTrue(State.When, NAME_None));
+				}
+			}
+		}
 		const auto AddCutscene = [&](const TCHAR *Kind, const FSimCutscene &Cutscene) {
 			Add(FString::Printf(TEXT("  %s %s: \"%s\""), Kind, *Cutscene.Id.ToString(), *Cutscene.Label));
 			for (const FName Conversation : Cutscene.Conversations)
@@ -244,7 +260,6 @@ namespace
 			{
 				AddCutscene(TEXT("THEN"), Beat.Required);
 			}
-			AddLooks(TEXT("  "), Beat.Looks);
 		}
 		EndSection();
 	}
@@ -473,6 +488,10 @@ namespace
 					Line += TEXT(" AT ") + Objective.Location.ToString();
 				}
 				Add(Line);
+				if (!Objective.Thought.IsEmpty())
+				{
+					Add(FString::Printf(TEXT("       THINKS \"%s\""), *Objective.Thought));
+				}
 				TArray<FString> Ends;
 				if (Objective.Duration != INDEX_NONE)
 				{

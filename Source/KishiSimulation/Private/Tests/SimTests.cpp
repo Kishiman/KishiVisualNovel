@@ -184,16 +184,31 @@ bool FSimValidationTest::RunTest(const FString &)
 	ExpectBeatError(Look, TEXT("{`looks`:[{`of`:`guard`,`by`:`stranger`,`text`:`Hm.`,`source`:`assumed`}],`beats`:[{`id`:`start`"), TEXT("neither the narrator nor a subject"));
 	ExpectBeatError(Look, TEXT("{`looks`:[{`of`:`guard`,`by`:`narrator`,`text`:`A guard.`}],`beats`:[{`id`:`start`"), TEXT("source"));
 	ExpectBeatError(Look, TEXT("{`looks`:[{`of`:`guard`,`by`:`narrator`,`text`:`A.`,`source`:`assumed`},{`of`:`guard`,`by`:`guard`,`text`:`B.`,`source`:`assumed`}],`beats`:[{`id`:`start`"), TEXT("already a look at \"guard\""));
+	// Crowds: with a state for every case, the last one without a condition.
+	const TCHAR *Crowd = TEXT("{`crowds`:[{`id`:`visitors`,`states`:[{`id`:`in`,`label`:`going in`,`when`:`environment['gate'] == 'open'`,`line`:`They push.`},{`id`:`out`,`label`:`waiting`,`line`:`They wait.`}]}],`looks`:[{`of`:`visitors`,`by`:`narrator`,`text`:`People.`,`source`:`assumed`}],`beats`:[{`id`:`start`");
+	ExpectBeatError(Look, *FString(Crowd).Replace(TEXT("['gate']"), TEXT("['gaet']")), TEXT("no \"gaet\""));
+	ExpectBeatError(Look, *FString(Crowd).Replace(TEXT("`label`:`waiting`"), TEXT("`label`:`waiting`,`when`:`environment['gate'] == 'shut'`")), TEXT("the last state"));
 	{
 		TMap<FString, FString> Files = WithBeats;
-		Files[TEXT("Beats.json")] = Files[TEXT("Beats.json")].Replace(Look, TEXT("{`crowds`:[`visitors`],`looks`:[{`of`:`visitors`,`by`:`narrator`,`text`:`People.`,`source`:`assumed`},{`of`:`guard`,`by`:`narrator`,`text`:`A guard.`,`source`:`assumed`}],`beats`:[{`id`:`start`,`looks`:[{`of`:`guard`,`by`:`guard`,`text`:`Move along.`,`source`:`assumed`}]"), ESearchCase::CaseSensitive);
+		Files[TEXT("Beats.json")] = Files[TEXT("Beats.json")].Replace(Look, Crowd, ESearchCase::CaseSensitive);
+		Files[TEXT("Objects/key.json")] = Files[TEXT("Objects/key.json")].Replace(TEXT("`id`:`safe`"), TEXT("`id`:`safe`,`line`:`On his belt.`"));
+		Files[TEXT("Subjects/visitor.json")] = Files[TEXT("Subjects/visitor.json")].Replace(TEXT("`schedule`:{`before`:`00:00:30`}"), TEXT("`thought`:`Is it open yet?`,`schedule`:{`before`:`00:00:30`}"));
 		Errors.Reset();
-		TestTrue(FString::Printf(TEXT("the case with looks loads: %s"), *FString::Join(Errors, TEXT(" / "))), LoadFiles(Files, Case, Errors));
-		const FSimLook *AtStart = Case.FindLook(0, TEXT("guard"));
-		const FSimLook *AtGate = Case.FindLook(1, TEXT("guard"));
-		TestEqual(TEXT("the moment's own look"), AtStart ? AtStart->Text : FString(), FString(TEXT("Move along.")));
-		TestEqual(TEXT("the case's look elsewhere"), AtGate ? AtGate->Text : FString(), FString(TEXT("A guard.")));
-		TestTrue(TEXT("a look at the crowd, by the narrator"), Case.FindLook(1, TEXT("visitors")) && Case.FindLook(1, TEXT("visitors"))->By.IsNone());
+		const bool bLoaded = LoadFiles(Files, Case, Errors);
+		TestTrue(FString::Printf(TEXT("the case with looks loads: %s"), *FString::Join(Errors, TEXT(" / "))), bLoaded);
+		TestTrue(TEXT("a look at the crowd, by the narrator"), Case.FindLook(TEXT("visitors")) && Case.FindLook(TEXT("visitors"))->By.IsNone());
+		TestNull(TEXT("no look at the guard"), Case.FindLook(TEXT("guard")));
+		const FSimObject *Key = FSimCase::Find(Case.Objects, TEXT("key"));
+		TestEqual(TEXT("the line of the key's state"), Key ? Key->States[0].Line : FString(), FString(TEXT("On his belt.")));
+		const FSimSubject *Visitor = FSimCase::Find(Case.Subjects, TEXT("visitor"));
+		TestTrue(TEXT("what the visitor thinks"), Visitor && Visitor->Objectives.ContainsByPredicate([](const FSimObjective &Objective) { return Objective.Thought == TEXT("Is it open yet?"); }));
+		USimSession &Session = *NewObject<USimSession>();
+		Session.StartCase(Case);
+		TestTrue(TEXT("the crowd waits at first"), Session.GetCrowdState(TEXT("visitors")) && Session.GetCrowdState(TEXT("visitors"))->Id == TEXT("out"));
+		while (Session.Step())
+		{
+		}
+		TestTrue(TEXT("it goes in once the gate is open"), Session.GetCrowdState(TEXT("visitors")) && Session.GetCrowdState(TEXT("visitors"))->Id == TEXT("in"));
 	}
 
 	TMap<FString, FString> NoRoute = Valid;
