@@ -204,6 +204,18 @@ void URaycastUtils::GetPlayerViewTrace(UObject *WorldContextObject, float TraceD
   OutEnd = ViewLoc + (ViewRot.Vector() * TraceDistance);
 }
 
+bool URaycastUtils::GetPlayerCursorTrace(UObject *WorldContextObject, float TraceDistance, FVector &OutStart, FVector &OutEnd)
+{
+  OutStart = FVector::ZeroVector;
+  OutEnd = FVector::ZeroVector;
+  APlayerController *PC = WorldContextObject && WorldContextObject->GetWorld() ? WorldContextObject->GetWorld()->GetFirstPlayerController() : nullptr;
+  FVector Direction;
+  if (!PC || !PC->bShowMouseCursor || !PC->DeprojectMousePositionToWorld(OutStart, Direction))
+    return false;
+  OutEnd = OutStart + Direction * TraceDistance;
+  return true;
+}
+
 AActor *URaycastUtils::RaycastForInterfaceFromPlayer(UObject *WorldContextObject, float TraceDistance, TSubclassOf<UInterface> InterfaceClass, FHitResult &OutHit, ECollisionChannel TraceChannel, bool bDrawDebug, float DebugDuration)
 {
   FVector Start, End;

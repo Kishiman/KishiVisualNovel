@@ -37,6 +37,10 @@ public:
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
   bool bTraceComplex = false;
 
+  /** While the player's mouse cursor shows, aim at what is under it rather than at the middle of the view: for a seat at a desk. */
+  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
+  bool bAimWithCursor = false;
+
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
   float NearbyRadius = 150.f;
 

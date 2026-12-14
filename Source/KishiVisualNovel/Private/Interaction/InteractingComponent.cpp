@@ -48,15 +48,11 @@ void UInteractingComponent::ScanInteractableActors()
     return;
   }
   FHitResult focusHit;
-  auto focusedInteractable = (UInteractableComponent *)URaycastUtils::RaycastForComponentFromPlayer(
-      this,
-      FocusDistance,
-      UInteractableComponent::StaticClass(),
-      focusHit,
-      ECC_Visibility,
-      false,
-      0.0f,
-      bTraceComplex);
+  FVector CursorStart, CursorEnd;
+  const bool bCursor = bAimWithCursor && URaycastUtils::GetPlayerCursorTrace(this, FocusDistance, CursorStart, CursorEnd);
+  auto focusedInteractable = (UInteractableComponent *)(bCursor
+      ? URaycastUtils::RaycastForComponent(this, CursorStart, CursorEnd, UInteractableComponent::StaticClass(), focusHit, ECC_Visibility, false, 0.0f, bTraceComplex)
+      : URaycastUtils::RaycastForComponentFromPlayer(this, FocusDistance, UInteractableComponent::StaticClass(), focusHit, ECC_Visibility, false, 0.0f, bTraceComplex));
 
   if (focusedInteractable &&
       focusedInteractable->State == EInteractableState::Interactable &&

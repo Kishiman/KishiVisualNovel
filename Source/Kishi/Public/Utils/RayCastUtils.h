@@ -72,6 +72,10 @@ public:
   UFUNCTION(BlueprintPure, Category = "Raycast|Helpers")
   static void GetPlayerViewTrace(UObject *WorldContextObject, float TraceDistance, FVector &OutStart, FVector &OutEnd);
 
+  /** Utility: the trace start and end under the first player's mouse cursor. False when the cursor isn't shown or isn't over the viewport. */
+  UFUNCTION(BlueprintPure, Category = "Raycast|Helpers")
+  static bool GetPlayerCursorTrace(UObject *WorldContextObject, float TraceDistance, FVector &OutStart, FVector &OutEnd);
+
   UFUNCTION(BlueprintPure, Category = "Raycast|Helpers")
   static AActor *RaycastForInterfaceFromPlayer(UObject *WorldContextObject,
                                                float TraceDistance,
