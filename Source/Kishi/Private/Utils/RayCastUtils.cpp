@@ -47,7 +47,7 @@ AActor *URaycastUtils::RaycastForInterface(
   return nullptr;
 }
 
-UActorComponent *URaycastUtils::RaycastForComponent(UObject *WorldContextObject, FVector Start, FVector End, TSubclassOf<UActorComponent> ComponentClass, FHitResult &OutHit, ECollisionChannel TraceChannel, bool bDrawDebug, float DebugDuration)
+UActorComponent *URaycastUtils::RaycastForComponent(UObject *WorldContextObject, FVector Start, FVector End, TSubclassOf<UActorComponent> ComponentClass, FHitResult &OutHit, ECollisionChannel TraceChannel, bool bDrawDebug, float DebugDuration, bool bTraceComplex)
 {
   if (!WorldContextObject)
     return nullptr;
@@ -56,7 +56,7 @@ UActorComponent *URaycastUtils::RaycastForComponent(UObject *WorldContextObject,
   if (!World)
     return nullptr;
 
-  FCollisionQueryParams Params(SCENE_QUERY_STAT(InteractTrace), false);
+  FCollisionQueryParams Params(SCENE_QUERY_STAT(InteractTrace), bTraceComplex);
   Params.bReturnPhysicalMaterial = false;
 
   bool bHit = World->LineTraceSingleByChannel(OutHit, Start, End, TraceChannel, Params);
@@ -211,11 +211,11 @@ AActor *URaycastUtils::RaycastForInterfaceFromPlayer(UObject *WorldContextObject
   return RaycastForInterface(WorldContextObject, Start, End, InterfaceClass, OutHit, TraceChannel, bDrawDebug, DebugDuration);
 }
 
-UActorComponent *URaycastUtils::RaycastForComponentFromPlayer(UObject *WorldContextObject, float TraceDistance, TSubclassOf<UActorComponent> ComponentClass, FHitResult &OutHit, ECollisionChannel TraceChannel, bool bDrawDebug, float DebugDuration)
+UActorComponent *URaycastUtils::RaycastForComponentFromPlayer(UObject *WorldContextObject, float TraceDistance, TSubclassOf<UActorComponent> ComponentClass, FHitResult &OutHit, ECollisionChannel TraceChannel, bool bDrawDebug, float DebugDuration, bool bTraceComplex)
 {
   FVector Start, End;
   GetPlayerViewTrace(WorldContextObject, TraceDistance, Start, End);
-  return RaycastForComponent(WorldContextObject, Start, End, ComponentClass, OutHit, TraceChannel, bDrawDebug, DebugDuration);
+  return RaycastForComponent(WorldContextObject, Start, End, ComponentClass, OutHit, TraceChannel, bDrawDebug, DebugDuration, bTraceComplex);
 }
 
 TArray<AActor *> URaycastUtils::SphereTraceForInterfacesFromPlayer(UObject *WorldContextObject, float Radius, TSubclassOf<UInterface> InterfaceClass, TArray<FHitResult> &OutHits, ECollisionChannel TraceChannel, bool bDrawDebug, float DebugDuration)

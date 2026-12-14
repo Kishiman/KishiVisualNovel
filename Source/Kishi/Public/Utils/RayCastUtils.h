@@ -27,7 +27,10 @@ public:
       bool bDrawDebug = false,
       float DebugDuration = 2.0f);
 
-  /** Simple line trace from the camera or any start location, returning first actor hit with a component. */
+  /**
+   * Simple line trace from the camera or any start location, returning first actor hit with a component. bTraceComplex hits the models'
+   * triangles rather than their simple collision, which small or flat models may lack.
+   */
   UFUNCTION(BlueprintCallable, Category = "Raycast|Interaction")
   static UActorComponent *RaycastForComponent(
       UObject *WorldContextObject,
@@ -37,7 +40,8 @@ public:
       FHitResult &OutHit,
       ECollisionChannel TraceChannel = ECC_Visibility,
       bool bDrawDebug = false,
-      float DebugDuration = 2.0f);
+      float DebugDuration = 2.0f,
+      bool bTraceComplex = false);
 
   /** Sphere trace for interactable actors within a radius (useful for area-based interaction). */
   UFUNCTION(BlueprintCallable, Category = "Raycast|Interaction")
@@ -84,7 +88,8 @@ public:
                                                         FHitResult &OutHit,
                                                         ECollisionChannel TraceChannel = ECC_Visibility,
                                                         bool bDrawDebug = false,
-                                                        float DebugDuration = 2.0f);
+                                                        float DebugDuration = 2.0f,
+                                                        bool bTraceComplex = false);
 
   UFUNCTION(BlueprintPure, Category = "Raycast|Helpers")
   static TArray<AActor *> SphereTraceForInterfacesFromPlayer(UObject *WorldContextObject,

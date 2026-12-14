@@ -33,6 +33,10 @@ public:
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
   float FocusDistance = 200.f;
 
+  /** Aim at the models' triangles rather than their simple collision, which small or flat models may lack. */
+  UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
+  bool bTraceComplex = false;
+
   UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
   float NearbyRadius = 150.f;
 

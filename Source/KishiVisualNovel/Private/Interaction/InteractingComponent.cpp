@@ -55,7 +55,8 @@ void UInteractingComponent::ScanInteractableActors()
       focusHit,
       ECC_Visibility,
       false,
-      0.0f);
+      0.0f,
+      bTraceComplex);
 
   if (focusedInteractable &&
       focusedInteractable->State == EInteractableState::Interactable &&
